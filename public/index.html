@@ -108,6 +108,27 @@ body{min-height:100svh;min-height:var(--vvh,100svh)}
       <a href="https://github.com/vivekpathania/claude-maths-tutor" class="underline" target="_blank" rel="noopener">Code on GitHub&nbsp;→</a></span>
   </div>
 
+  <!-- Up the moment a send fails, not at the end. A whole session once reached the
+       server as nothing at all, and the child worked through all of it with the
+       screen looking perfectly normal. It never blocks the maths: the answers are
+       kept on the device and go as soon as they can. -->
+  <div id="save-banner" class="session-banner" hidden>
+    <span aria-hidden="true">⚠️</span>
+    <span><b>Your work isn't saving.</b> Carry on — nothing is lost, it's kept on this iPad.
+      Please tell a grown-up, and don't close this page.</span>
+  </div>
+
+  <!-- A tab left open overnight still holds YESTERDAY's session, and the page never
+       asks again until it is reloaded. A whole session was once worked through that
+       way: every answer was addressed to a session already graded, the server refused
+       each one, and the child was told nothing until the last screen. A refused answer
+       now says so at once, and the way out is one tap. -->
+  <div id="stale-banner" class="session-banner" hidden>
+    <span aria-hidden="true">✨</span>
+    <span><b>This is yesterday's maths.</b> There's a new session waiting for you.</span>
+    <button type="button" id="stale-reload" class="session-banner__action">Get today's maths</button>
+  </div>
+
   <!-- Single-column screens: loading, error, feedback, start, close, lesson, review. -->
   <div id="stage-single"></div>
 
@@ -230,13 +251,52 @@ body{min-height:100svh;min-height:var(--vvh,100svh)}
   // question's FIRST recorded try as the unaided one, so a retry must never land a
   // second try ahead of the first. Each attempt carries a clientId, so if a send
   // succeeded but its reply was lost, sending it again is harmless (the server
-  // acknowledges a repeat and stores it once). The last screen says so if anything
-  // is still unsent. Used to be `.catch(function(){})`: a failed send did nothing,
-  // and 30 minutes of work reached no one while the screen looked fine.
-  // shortcut: the queue lives in memory — a reload during an outage loses what was
-  // unsent, and the page then resumes from what the server holds.
-  var sendQueue = [], inflight = null;
+  // acknowledges a repeat and stores it once). Used to be `.catch(function(){})`: a
+  // failed send did nothing, and 30 minutes of work reached no one while the screen
+  // looked fine.
+  //
+  // Two things the last screen alone could not do, both learned the hard way on a
+  // day when not one answer of a whole session reached the server:
+  //   · the banner goes up the FIRST time a send fails, not at the end. A child
+  //     cannot fix it, but a grown-up walking past can, and half an hour of work
+  //     is not lost by then. It never blocks the maths.
+  //   · the queue is kept on the device, so closing the tab or reloading does not
+  //     throw away what has not been sent.
+  var QUEUE_STORE = 'tutorSendQueue';
+  function loadQueue(){
+    try { var q = JSON.parse(localStorage.getItem(QUEUE_STORE) || '[]'); return q.length ? q : []; }
+    catch(e){ return []; }
+  }
+  function saveQueue(){
+    try {
+      if(sendQueue.length) localStorage.setItem(QUEUE_STORE, JSON.stringify(sendQueue));
+      else localStorage.removeItem(QUEUE_STORE);
+    } catch(e){}
+  }
+  var sendQueue = loadQueue(), inflight = null, sendLost = false;
   function newClientId(){ return Date.now().toString(36)+Math.random().toString(36).slice(2,8); }
+  // Says so, and keeps saying so until everything is through. Looked up each time
+  // because this runs before the first render.
+  function showSaveTrouble(on){
+    var b = document.getElementById('save-banner');
+    if(b) b.hidden = !on;
+  }
+  // A 409 means this page is working on a session the server has moved past — a tab
+  // left open overnight. Nothing the child types can ever be saved, so say so on the
+  // spot rather than letting a whole session go into a queue that can never drain.
+  // The warning above is for a save that may yet come good; this one never will, so
+  // it replaces it and offers the only thing that helps.
+  var staleSeen = false;
+  function showStale(){
+    if(staleSeen) return;
+    staleSeen = true;
+    showSaveTrouble(false);
+    var b = document.getElementById('stale-banner');
+    if(!b) return;
+    b.hidden = false;
+    var go = document.getElementById('stale-reload');
+    if(go) go.addEventListener('click', function(){ location.reload(); });
+  }
   function flushQueue(){
     if(inflight) return inflight;
     if(!sendQueue.length) return Promise.resolve();
@@ -246,14 +306,57 @@ body{min-height:100svh;min-height:var(--vvh,100svh)}
       return apiFetch(it.url, {
         method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify(it.body)
       }).then(function(r){
-        if(!r.ok) throw new Error('HTTP '+r.status);
+        // 404 and 409 can never come good on a retry — the session is gone, or is no
+        // longer taking answers — so drop that one and let the rest through rather
+        // than wedge the queue behind it for ever. Everything else (offline, 401 with
+        // the wrong key, a 500) is worth waiting on, so it stays at the front.
+        if(!r.ok && r.status !== 404 && r.status !== 409) throw new Error('HTTP '+r.status);
+        if(!r.ok) sendLost = true;
+        if(r.status === 409) showStale();
         sendQueue.shift();
+        saveQueue();
         return next();
       });
-    })().then(function(){}, function(){}).then(function(){ inflight = null; });
+    })().then(function(){ if(!staleSeen) showSaveTrouble(sendLost); },
+              function(){ saveQueue(); showSaveTrouble(true); })
+        .then(function(){ inflight = null; });
     return inflight;
   }
-  function enqueue(url, body){ sendQueue.push({url:url, body:body}); return flushQueue(); }
+  function enqueue(url, body){ sendQueue.push({url:url, body:body}); saveQueue(); return flushQueue(); }
+  // Whatever an earlier visit could not send goes first, and a dropped connection
+  // coming back is the moment to try again.
+  if(sendQueue.length) flushQueue();
+  window.addEventListener('online', function(){ flushQueue(); });
+
+  // Which session to run is asked ONCE, at boot. An iPad tab is rarely closed, so a
+  // page can sit for days still holding the session it was given on the day it
+  // loaded — and every answer typed into it is addressed to a session the server
+  // finished with long ago. That is not a theory: a whole session's work was lost
+  // to it, every answer refused with a 409 and nothing said until the last screen.
+  //
+  // So the page asks again whenever the child comes back to it — unlocking the iPad
+  // or switching back to Safari both land here. If the server is running a DIFFERENT
+  // session, this page is dead: nothing typed into it can ever be saved, so there is
+  // nothing worth keeping and it reloads itself. The queue survives the reload, and
+  // the answers in it are dropped when the server refuses them.
+  //
+  // Only a different session id reloads. The same one means the child is mid-session
+  // and nothing is wrong; no session at all ("nothingQueued") means they have just
+  // submitted it, and reloading would snatch away the screen saying well done.
+  var lastStaleCheck = 0;
+  function checkSessionStillCurrent(){
+    if(!SESSION || SESSION.demo || staleSeen) return;
+    if(Date.now() - lastStaleCheck < 60000) return;   // a glance away is not a new day
+    lastStaleCheck = Date.now();
+    apiFetch('/api/sessions/next')
+      .then(function(r){ return r.ok ? r.json() : null; })
+      .then(function(s){ if(s && s.id && s.id !== SESSION.id) location.reload(); },
+            function(){});                            // offline: the 409 path still catches it
+  }
+  document.addEventListener('visibilitychange', function(){
+    if(!document.hidden) checkSessionStillCurrent();
+  });
+  window.addEventListener('pageshow', function(e){ if(e.persisted) checkSessionStillCurrent(); });
 
   function postAttempt(data){
     if(SESSION) (SESSION.attempts = SESSION.attempts || []).push(data);
@@ -1814,15 +1917,44 @@ body{min-height:100svh;min-height:var(--vvh,100svh)}
     // browser, so without this a failed save looked exactly like a good one.
     var note = h('<div class="bg-app-peachBg border border-app-peachBorder rounded-xl p-4 flex flex-col gap-2" hidden></div>');
     card.appendChild(note);
+    // Built once, then only its words change. Rebuilding it on every retry grew a
+    // second button and redrew the same sentence, so a retry that failed looked
+    // exactly like a tap that did nothing at all.
+    var noteMsg = h('<div></div>');
+    var again = h('<button type="button" class="'+BTN_PRIMARY+'">Try saving again</button>');
+    note.appendChild(h('<b class="text-app-peachText">Your work has not saved yet</b>'));
+    note.appendChild(noteMsg);
+    note.appendChild(again);
     function checkSaved(){
-      if(!sendQueue.length){ note.hidden = true; return; }
+      if(!sendQueue.length){
+        note.hidden = true;
+        showSaveTrouble(false);
+        return;
+      }
       note.hidden = false;
-      note.innerHTML = '<b class="text-app-peachText">Your work has not saved yet</b>'+
-        '<div>Please show this to a grown-up, and keep this page open — nothing is lost yet.</div>';
-      var again = h('<button type="button" class="'+BTN_PRIMARY+'">Try saving again</button>');
-      again.addEventListener('click', function(){ again.disabled = true; flushQueue().then(checkSaved); });
-      note.appendChild(again);
+      noteMsg.textContent = 'Please show this to a grown-up, and keep this page open — '+
+        'your answers are kept on this iPad until they are saved.';
+      again.disabled = false;
+      again.textContent = 'Try saving again';
     }
+    again.addEventListener('click', function(){
+      again.disabled = true;
+      again.textContent = 'Trying\u2026';
+      noteMsg.textContent = 'Trying to save your work\u2026';
+      flushQueue().then(function(){
+        if(!sendQueue.length){
+          // It got through. Say so rather than just making the warning vanish.
+          noteMsg.textContent = 'Saved. Thank you for waiting \u2014 all your work is in.';
+          again.hidden = true;
+          note.hidden = false;
+          showSaveTrouble(false);
+          return;
+        }
+        checkSaved();
+        noteMsg.textContent = 'That did not get through either. A grown-up may need to check '+
+          'the internet. Your answers are still safe on this iPad.';
+      });
+    });
     postFinish({ first:first, retry:retry, shown:shown, exhausted:exhausted,
                  total:total, msTaken:Date.now()-state.startedAt }).then(checkSaved);
   }

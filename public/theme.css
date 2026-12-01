@@ -225,6 +225,31 @@
   color: var(--color-peach-text);
 }
 
+/* The one banner that offers a way out rather than only telling you something.
+   Sized for a child's tap, not a desktop pointer. */
+.session-banner__action {
+  margin-left: auto;
+  flex: none;
+  background: var(--color-peach-text);
+  color: #fff;
+  border: 0;
+  border-radius: var(--radius-control);
+  padding: var(--space-2) var(--space-4);
+  font: inherit;
+  font-weight: 700;
+  min-height: 40px;
+  cursor: pointer;
+}
+.session-banner__action:hover { filter: brightness(1.1); }
+
+/* Narrow: the button drops under the words rather than squeezing them into a
+   column three words wide. */
+@media (max-width: 520px) {
+  .session-banner { flex-wrap: wrap; }
+  .session-banner__action { margin-left: 0; width: 100%; }
+}
+
+
 .page-header .ol-header__brand {
   display: flex;
   align-items: center;
