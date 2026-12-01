@@ -226,5 +226,35 @@ t('a line waits for its clip to finish downloading, and the bank is prefetched (
   truthy(/prefetchBank/.test(ov) && /OllieVoice\.prefetchBank\(\)/.test(html), 'bank is not prefetched');
 });
 
+/* ── 7. the deployed app: one request, not one per clip ─────────────────── */
+
+t('a session fetches its clips in batches, not one serverless call each', () => {
+  truthy(/\/api\/audio\?keys=/.test(ov), 'no batched fetch — 36 clips means 36 cold starts when deployed');
+  truthy(/var BATCH = \d+/.test(ov), 'no batch size');
+  truthy(!/function next\(\) \{ if \(i < todo\.length\) fetchClip\(todo\[i\+\+\]\)\.then\(next, next\); \}\n      next\(\); next\(\); next\(\); next\(\); next\(\); next\(\);/.test(ov),
+    'setSession still fires one request per clip for a keyed session');
+});
+t('a deploy without the batch route still has a voice (it falls back to one each)', () =>
+  truthy(/Fall back to one/.test(ov) && /fetchClip\(k\)\.catch/.test(ov), 'no per-clip fallback if the batch 404s'));
+t('the first chunk is the opening of the lesson, so the gate waits on the right clips', () => {
+  truthy(/audio\.clips\.slice\(\)/.test(ov), 'clip order is taken from a set, losing the order Ollie says them in');
+  truthy(/openingReady: function/.test(ov), 'nothing for the page to wait on');
+});
+t('the maths never waits on the voice: the gate is capped and goes anyway', () => {
+  truthy(/WARM_CAP = \d+/.test(html), 'no cap on the warm-up wait');
+  truthy(/openingReady\(WARM_CAP\)\.then/.test(html), 'the page does not wait on the opening clips');
+  truthy(/resolve\(false\);.*\}, ms \|\| 4000\)/.test(ov) || /ms \|\| 4000/.test(ov), 'openingReady never gives up');
+});
+t('the first tap still unlocks sound inside the tap itself (Safari takes it nowhere else)', () => {
+  const at = html.indexOf("Browsers only allow sound after a tap");
+  truthy(at > 0, "cannot find the start screen's tap handler");
+  const click = html.slice(at, at + 900);
+  truthy(/if\(dock\) dock\.unlock\(\);/.test(click), 'unlock is missing from the tap handler');
+  truthy(click.indexOf('dock.unlock()') < click.indexOf('openingReady') || click.indexOf('openingReady') === -1,
+    'unlock now happens after an await — Safari will refuse it');
+});
+t('warming up looks like talking, so there is nothing new to learn', () =>
+  truthy(/is-warming .ollie-dock__ollie/.test(css) && /prefers-reduced-motion/.test(css), 'no warming state, or it ignores reduced motion'));
+
 console.log('\n' + (fails ? fails + ' FAILED, ' : '') + pass + ' passed');
 process.exitCode = fails ? 1 : 0;

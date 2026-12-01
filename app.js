@@ -51,6 +51,7 @@ const CHILD_ROUTES = [
   { method: 'POST', re: /^\/sessions\/[^/]+\/attempts\/?$/ },
   { method: 'POST', re: /^\/sessions\/[^/]+\/finish\/?$/ },
   { method: 'GET',  re: /^\/audio\/[0-9a-f]{14}\/?$/ },      // Ollie's recorded lines for this session
+  { method: 'GET',  re: /^\/audio\/?$/ },                    // …and the same lines in one request (?keys=)
 ];
 
 // ── Demo mode ────────────────────────────────────────────────────────────────
@@ -582,6 +583,40 @@ app.post('/api/sessions/:id/finish', async (req, res) => {
     if (status === null) return res.status(404).json({ error: 'No such session' });
     if (status === 'submitted') return res.json({ ok: true, already: true });
     res.status(409).json({ error: `That session is "${status}", so it cannot be finished.` });
+  } catch (e) { console.error(e); res.status(500).json({ error: e.message }); }
+});
+
+// GET /api/audio?keys=a,b,c — the same recordings, in ONE request.
+//
+// A session has around 36 of its own lines, and fetched one at a time on a
+// deployed app that is 36 serverless invocations, each paying its own cold
+// start. The clips are small (25 KB each, 1 MB in all), so the cost was never
+// the bytes — it was the round trips. Past the 4-second wait in ollie-voice.js
+// a session clip has no fallback to stream, so the line went out silent: the
+// child saw Ollie's words and heard nothing, and only on the deployed app,
+// because locally every fetch returns in a millisecond.
+//
+// Base64 rather than binary: several clips cannot share one audio/mp4 body,
+// and JSON keeps this route working through the serverless wrapper's binary
+// allowlist unchanged. It inflates 25 KB to about 34 KB, which is a good trade
+// for removing a cold start.
+const AUDIO_BATCH_MAX = 12;   // keep one response well inside the function's limit
+
+app.get('/api/audio', async (req, res) => {
+  try {
+    const keys = String(req.query.keys || '').split(',').map((k) => k.trim()).filter(Boolean);
+    if (!keys.length) return res.status(400).json({ error: 'No keys asked for' });
+    if (keys.length > AUDIO_BATCH_MAX) return res.status(400).json({ error: `At most ${AUDIO_BATCH_MAX} clips per request` });
+    if (!keys.every((k) => /^[0-9a-f]{14}$/.test(k))) return res.status(400).json({ error: 'Not a clip key' });
+
+    const db = await connect();
+    const docs = await db.collection('audio').find({ _id: { $in: keys } }, { projection: { bytes: 1 } }).toArray();
+    const clips = {};
+    docs.forEach((d) => { if (d.bytes) clips[d._id] = Buffer.from(d.bytes.buffer).toString('base64'); });
+    // A key with no clip is simply absent, not an error: one missing recording
+    // must never cost the child the other eleven.
+    res.set({ 'Cache-Control': 'private, max-age=31536000, immutable' });
+    res.json({ clips });
   } catch (e) { console.error(e); res.status(500).json({ error: e.message }); }
 });
 

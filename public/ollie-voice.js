@@ -21,6 +21,7 @@
   var sessBase = null;              // static URL prefix for them (the public demo), else via the API
   var blobs = {}, inflight = {};
   var api = null;
+  var opening = null;               // resolves when the lines Ollie says first are on the device
   var dock = null, Lines = null, register = 'practice', name = '', question = null;
   var chainToken = 0, quiet = false;
   var muted = false, rec = [];   // rec: what she said on THIS screen, for the speaker button
@@ -89,6 +90,47 @@
     return inflight[key];
   }
 
+  // The same clips in ONE request. A session has ~36 of its own lines and one
+  // fetch each means one serverless call each, every one paying its own cold
+  // start — which is what left Ollie silent on the deployed app while being
+  // invisible locally, where every fetch returns in a millisecond. The clips
+  // are 25 KB apiece, so the round trips were the whole cost.
+  var BATCH = 12;
+
+  function fetchBatch(keys) {
+    var want = keys.filter(function (k) { return !blobs[k] && !inflight[k]; });
+    if (!want.length) return Promise.resolve();
+    if (!api) return Promise.all(want.map(function (k) { return fetchClip(k).catch(function () {}); }));
+
+    var p = api('/api/audio?keys=' + want.join(','))
+      .then(function (r) { if (!r.ok) throw new Error('HTTP ' + r.status); return r.json(); })
+      .then(function (d) {
+        want.forEach(function (k) {
+          var b64 = d.clips && d.clips[k];
+          delete inflight[k];
+          if (!b64 || blobs[k]) return;
+          try {
+            var bin = atob(b64), n = bin.length, bytes = new Uint8Array(n);
+            for (var i = 0; i < n; i++) bytes[i] = bin.charCodeAt(i);
+            blobs[k] = URL.createObjectURL(new Blob([bytes], { type: 'audio/mp4' }));
+          } catch (e) { /* a clip that will not decode is one silent line, not a dead session */ }
+        });
+      })
+      .catch(function () {
+        // The batch route may not be there (an older deploy). Fall back to one
+        // request each rather than losing the voice altogether.
+        want.forEach(function (k) { delete inflight[k]; });
+        return Promise.all(want.map(function (k) { return fetchClip(k).catch(function () {}); })).then(function () {});
+      });
+
+    // Claim these keys so a line spoken mid-flight waits on the batch instead
+    // of starting a second request for the same clip.
+    want.forEach(function (k) {
+      inflight[k] = p.then(function () { return blobs[k] || Promise.reject(new Error('no clip')); });
+    });
+    return p;
+  }
+
   // Which clip says this exact text: { key, bank } or null.
   function clipOf(text) {
     if (typeof Speech === 'undefined') return null;
@@ -149,9 +191,37 @@
       var set = {};
       audio.clips.forEach(function (k) { set[k] = true; });
       sess = { voice: audio.voice, set: set };
-      var todo = Object.keys(set), i = 0;
-      function next() { if (i < todo.length) fetchClip(todo[i++]).then(next, next); }
-      next(); next(); next(); next(); next(); next();
+      // audio.clips is in the order Ollie says them (tools/voice/lines.js walks
+      // the session), so the first chunk is the opening of the lesson. Gate the
+      // page on that one and let the rest arrive while the child is working.
+      var todo = audio.clips.slice();
+      if (sessBase) {                                  // static files: no round trip to save
+        var i = 0;
+        var next = function () { if (i < todo.length) fetchClip(todo[i++]).then(next, next); };
+        opening = Promise.all(todo.slice(0, BATCH).map(function (k) { return fetchClip(k).catch(function () {}); }));
+        next(); next(); next(); next(); next(); next();
+        return;
+      }
+      var chunks = [];
+      for (var c = 0; c < todo.length; c += BATCH) chunks.push(todo.slice(c, c + BATCH));
+      opening = chunks.length ? fetchBatch(chunks[0]) : Promise.resolve();
+      opening.then(function () {                       // the rest, one chunk after another
+        return chunks.slice(1).reduce(function (p, ch) {
+          return p.then(function () { return fetchBatch(ch); });
+        }, Promise.resolve());
+      }).catch(function () {});
+    },
+
+    // Resolves when the lines Ollie opens with are on the device, or after `ms`
+    // either way. The maths must never wait on the voice: a child who cannot
+    // download audio still gets the whole session, with captions.
+    openingReady: function (ms) {
+      if (!opening) return Promise.resolve();
+      return new Promise(function (resolve) {
+        var done = false, t = setTimeout(function () { if (!done) { done = true; resolve(false); } }, ms || 4000);
+        opening.then(function () { if (!done) { done = true; clearTimeout(t); resolve(true); } },
+                     function () { if (!done) { done = true; clearTimeout(t); resolve(false); } });
+      });
     },
 
     // The whole bank is ~3.5 MB: pull it in the background so a line is already on the

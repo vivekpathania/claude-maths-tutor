@@ -1087,6 +1087,28 @@ body{min-height:100svh;min-height:var(--vvh,100svh)}
     card.appendChild(b);
   }
 
+  // Wait for Ollie's opening lines, then run `then`. Nothing is shown unless the
+  // wait is long enough to notice (a fast connection, or a second visit where the
+  // clips are already cached, goes straight through with no flicker).
+  var WARM_SHOW_AFTER = 250, WARM_CAP = 4000;
+
+  function go(btn, then){
+    if(typeof OllieVoice === 'undefined' || !OllieVoice.openingReady) return then();
+    var done = false;
+    var show = setTimeout(function(){
+      if(done) return;
+      btn.disabled = true;
+      btn.innerHTML = 'Ollie is warming up\u2026';
+      if(dock && dock.el) dock.el.classList.add('is-warming');
+    }, WARM_SHOW_AFTER);
+    OllieVoice.openingReady(WARM_CAP).then(function(){
+      done = true;
+      clearTimeout(show);
+      if(dock && dock.el) dock.el.classList.remove('is-warming');
+      then();
+    });
+  }
+
   function start(){
     openSplit();
     stageSplitWrap.classList.add('ol-start');
@@ -1149,14 +1171,21 @@ body{min-height:100svh;min-height:var(--vvh,100svh)}
     var b = h('<button type="button" class="ol-btn ol-btn--primary">Let\'s go '+icon('arrowRight','ol-icon')+'</button>');
     b.addEventListener('click', function(){
       // Browsers only allow sound after a tap, and this is the child's first. Ollie greets
-      // them, then the next screen's own line follows.
+      // them, then the next screen's own line follows. unlock() MUST stay here, inside the
+      // tap itself — Safari will not take it from a callback a promise resolved.
       if(dock) dock.unlock();
       leadIn = 'start';
-      var pending = (SESSION.feedback||[]).some(function(_, i){ return !state.fbSeen[i]; });
-      if(pending) state.screen = 'feedback';
-      else if(SESSION.lessonContent) state.screen = 'lesson';
-      else { state.screen='run'; state.i=RESUME_AT; }
-      render();
+      // Ollie's opening lines may still be arriving. Hold the door rather than
+      // let her greet the child in silence — but hold it for a moment, not a
+      // download: past the cap we go anyway and she speaks in captions. The
+      // maths never waits on the voice.
+      go(b, function(){
+        var pending = (SESSION.feedback||[]).some(function(_, i){ return !state.fbSeen[i]; });
+        if(pending) state.screen = 'feedback';
+        else if(SESSION.lessonContent) state.screen = 'lesson';
+        else { state.screen='run'; state.i=RESUME_AT; }
+        render();
+      });
     });
     actions.appendChild(b);
     card.appendChild(actions);

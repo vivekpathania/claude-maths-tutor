@@ -252,6 +252,39 @@ const goodItems = [{ m: 'triangle', id: 'T', sides: [8, 8, 5], show: { sides: fa
     eq((await call('GET', '/audio/not-a-key', CHILD)).status, 401, 'child key');
     eq((await call('GET', '/audio/not-a-key')).status, 404, 'admin key');
   });
+  /* The same clips in one request. Fetched one at a time on a deployed app this
+     was 36 serverless calls per session, each with its own cold start, and past
+     ollie-voice.js's 4-second wait a session clip has no fallback to stream —
+     so Ollie went silent on the deployed app and nowhere else. */
+  const CLIP2 = 'abcdef01234567';
+  const BYTES2 = Buffer.from('a second clip, different bytes \u0001\u00fe');
+  await db.collection('audio').insertOne({ _id: CLIP2, bytes: new Binary(BYTES2), sessionId: 's-audio' });
+
+  await t('many recordings come back in ONE request, byte for byte', async () => {
+    const r = await call('GET', '/audio', CHILD, null, { keys: CLIP + ',' + CLIP2 });
+    eq(r.status, 200, 'status');
+    truthy(Buffer.from(r.json.clips[CLIP], 'base64').equals(BYTES), 'first clip differs from what was stored');
+    truthy(Buffer.from(r.json.clips[CLIP2], 'base64').equals(BYTES2), 'second clip differs from what was stored');
+  });
+  await t('a key with no clip is simply absent — one missing line never costs the others', async () => {
+    const r = await call('GET', '/audio', CHILD, null, { keys: CLIP + ',ffffffffffffff' });
+    eq(r.status, 200, 'status');
+    truthy(r.json.clips[CLIP] && !r.json.clips.ffffffffffffff, 'a missing clip was not skipped quietly');
+  });
+  await t('the batch is cached by the browser but never by a shared cache', async () => {
+    const cc = hdr((await call('GET', '/audio', CHILD, null, { keys: CLIP })).raw, 'cache-control') || '';
+    truthy(/private/.test(cc) && /immutable/.test(cc) && !/public/.test(cc), 'cache-control was: ' + cc);
+  });
+  await t('the batch needs a key too, and refuses a malformed one', async () => {
+    eq((await call('GET', '/audio', 'nope', null, { keys: CLIP })).status, 401, 'wrong key');
+    eq((await call('GET', '/audio', CHILD, null, { keys: 'not-a-key' })).status, 400, 'malformed key');
+    eq((await call('GET', '/audio', CHILD, null, { keys: '' })).status, 400, 'no keys');
+  });
+  await t('a batch nobody should ask for is refused rather than served', async () => {
+    const many = Array.from({ length: 13 }, (_, i) => String(i).padStart(14, '0')).join(',');
+    eq((await call('GET', '/audio', CHILD, null, { keys: many })).status, 400, 'over the per-request cap');
+  });
+
   await t('the session hands the page its list of recordings', async () => {
     const r = await call('GET', '/sessions/next', CHILD);
     eq([r.status, r.json.audio && r.json.audio.clips], [200, [CLIP]], 'status / audio.clips');

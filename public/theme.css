@@ -1362,11 +1362,14 @@
 .ollie-dock [data-action="captions"]{display:none}
 .ollie-dock__ollie{border-radius:50%;position:relative}
 /* Who is talking: a warm spotlight breathing behind him, no ring. */
-.ollie-dock.is-speaking .ollie-dock__ollie{background:radial-gradient(circle,rgba(255,206,92,.65) 0,rgba(255,206,92,.28) 52%,rgba(255,206,92,0) 72%);animation:ollie-spot 1.4s ease-in-out infinite}
+/* Warming up her voice is the same thing to a child as talking: the same
+   spotlight, so nothing new has to be learned to read it. */
+.ollie-dock.is-speaking .ollie-dock__ollie,
+.ollie-dock.is-warming .ollie-dock__ollie{background:radial-gradient(circle,rgba(255,206,92,.65) 0,rgba(255,206,92,.28) 52%,rgba(255,206,92,0) 72%);animation:ollie-spot 1.4s ease-in-out infinite}
 @keyframes ollie-spot{50%{transform:scale(1.07)}}
 .ollie-dock__btn[data-action="mute"]{background:#fff;color:var(--ol-color-ink,#2B2722)}
 .ollie-dock__btn[data-action="mute"][aria-pressed="true"]{background:#FFF1D6;color:#8A5300}
-@media (prefers-reduced-motion:reduce){.ollie-dock.is-speaking .ollie-dock__ollie{animation:none}}
+@media (prefers-reduced-motion:reduce){.ollie-dock.is-speaking .ollie-dock__ollie,.ollie-dock.is-warming .ollie-dock__ollie{animation:none}}
 
 /* Strip layout: the controls sit beside Ollie on the left. Netlify's "Powered by Netlify"
    badge is fixed bottom-right on preview deploys and would cover them there. */
