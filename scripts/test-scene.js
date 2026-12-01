@@ -205,6 +205,71 @@ t('array: shading more than exists is refused', () =>
 t('array: explicit shaded cells count correctly', () =>
   ok(scene([{ m: 'array', id: 'AR', rows: 2, cols: 3, shadedCells: [[0, 0], [1, 2]] }], [{ measure: 'count', of: 'AR', where: { on: true }, equals: 2 }])));
 
+/* splitAfter — "10 lots plus the rest", the one thing an array could not show.
+   The parts are counted with the ordinary count measure and its where clause. */
+
+t('array: a split is counted as two parts', () =>
+  ok(scene([{ m: 'array', id: 'AR', rows: 4, cols: 14, splitAfter: 10 }],
+    [{ measure: 'count', of: 'AR', equals: 56 },
+     { measure: 'count', of: 'AR', where: { part: 'L' }, equals: 40 },
+     { measure: 'count', of: 'AR', where: { part: 'R' }, equals: 16 }])));
+t('array: a wrong part count is blocked', () =>
+  bad(scene([{ m: 'array', id: 'AR', rows: 4, cols: 14, splitAfter: 10 }],
+    [{ measure: 'count', of: 'AR', where: { part: 'L' }, equals: 44 }]), /draws 40/));
+t('array: splitting past the last column is refused', () =>
+  bad(scene([{ m: 'array', id: 'AR', rows: 2, cols: 5, splitAfter: 5 }],
+    [{ measure: 'count', of: 'AR', equals: 10 }]), /splitAfter must be a whole number from 1 to 4/));
+t('array: partLabels without a split is refused', () =>
+  bad(scene([{ m: 'array', id: 'AR', rows: 2, cols: 5, partLabels: ['a', 'b'] }],
+    [{ measure: 'count', of: 'AR', equals: 10 }]), /needs splitAfter/));
+t('array: partLabels must be exactly two', () =>
+  bad(scene([{ m: 'array', id: 'AR', rows: 2, cols: 5, splitAfter: 2, partLabels: ['only one'] }],
+    [{ measure: 'count', of: 'AR', equals: 10 }]), /must be two strings/));
+t('array: the part labels are drawn, and describe() says the split out loud', () => {
+  const v = scene([{ m: 'array', id: 'AR', rows: 4, cols: 14, splitAfter: 10, partLabels: ['10 x 4 = 40', '4 x 4 = 16'] }],
+    [{ measure: 'count', of: 'AR', equals: 56 }]);
+  ok(v);
+  const d = S.describe(v), h = S.html(v);
+  if (!/split into two parts of 40 and 16/.test(d)) throw new Error('describe() hides the split: ' + d);
+  if (!/10 x 4 = 40/.test(h)) throw new Error('the left part label was not drawn');
+  if (!/sc-split/.test(h)) throw new Error('the divider was not drawn as a split');
+});
+t('array: an unsplit array is unchanged — no part, no split in the words', () => {
+  const v = scene([{ m: 'array', id: 'AR', rows: 2, cols: 3 }], [{ measure: 'count', of: 'AR', equals: 6 }]);
+  ok(v);
+  if (/split/.test(S.describe(v))) throw new Error('an unsplit array mentions a split: ' + S.describe(v));
+});
+
+/* chain — doubling and halving are taught as a chain, and the macro does the
+   arithmetic, so the numbers drawn cannot contradict the steps drawn. */
+
+const chain = (start, ops, facts) => scene([{ m: 'chain', start, ops }], facts);
+t('chain: the macro works the arithmetic out itself', () => {
+  const v = chain(12, ['\u00d72', '\u00d72'], [{ measure: 'value', of: 'CH.n3', equals: 48 }]);
+  ok(v);
+  if (!/chain CH: 12 .*24 .*48/.test(S.describe(v))) throw new Error('describe(): ' + S.describe(v));
+});
+t('chain: a claim that disagrees with the arithmetic is blocked', () =>
+  bad(chain(12, ['\u00d72', '\u00d72'], [{ measure: 'value', of: 'CH.n3', equals: 46 }]), /is 46, but the picture draws 48/));
+t('chain: halving works, and so does the \u00f7 sign', () =>
+  ok(chain(64, ['\u00f72', '\u00f72'], [{ measure: 'value', of: 'CH.n3', equals: 16 }])));
+t('chain: plus and minus steps work', () =>
+  ok(chain(20, ['+7', '\u22123'], [{ measure: 'value', of: 'CH.n3', equals: 24 }])));
+t('chain: a step that is not a step is refused', () =>
+  bad(chain(12, ['double it'], [{ measure: 'value', of: 'CH.n2', equals: 24 }]), /is not a step/));
+t('chain: dividing by zero is refused', () =>
+  bad(chain(12, ['\u00f70'], [{ measure: 'value', of: 'CH.n2', equals: 0 }]), /cannot divide by 0/));
+t('chain: no steps at all is refused', () =>
+  bad(chain(12, [], [{ measure: 'value', of: 'CH.n1', equals: 12 }]), /1 to 4 steps/));
+t('chain: a missing node is named, not silently passed', () =>
+  bad(chain(12, ['\u00d72'], [{ measure: 'value', of: 'CH.n9', equals: 24 }]), /no number-line point or chain node/));
+t('chain: every number in the chain is drawn', () => {
+  const h = S.html(chain(12, ['\u00d72', '\u00d72'], [{ measure: 'value', of: 'CH.n3', equals: 48 }]));
+  ['12', '24', '48'].forEach((n) => { if (!new RegExp('>' + n + '<').test(h)) throw new Error('missing ' + n); });
+});
+t('chain: a number line still measures by position, not by a num field', () =>
+  ok(scene([{ m: 'numberLine', min: 0, max: 10, points: [{ id: 'P', at: 4 }] }], [{ measure: 'value', of: 'P', equals: 4 }])));
+
 /* ── atoms authored by hand ───────────────────────────────────────────── */
 
 const hand = (pts, facts) => scene([{ a: 'polygon', id: 'P', points: pts, labels: true }], facts);

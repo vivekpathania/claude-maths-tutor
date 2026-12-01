@@ -1307,6 +1307,7 @@
 
 .sc-poly,
 .sc-seg,
+.sc-split,
 .sc-tick,
 .sc-eq,
 .sc-mark,
@@ -1316,6 +1317,8 @@
 .sc-poly { fill: var(--ol-color-surface); stroke: var(--ol-color-ink); stroke-width: 2.5; stroke-linejoin: round; }
 .sc-poly--fill { fill: var(--ol-color-sage-soft); }
 .sc-seg { stroke: var(--ol-color-ink); stroke-width: 2.5; stroke-linecap: round; }
+/* the cut in a split array: a boundary, not an edge of anything */
+.sc-split { stroke: var(--ol-color-ink-secondary); stroke-width: 1.5; stroke-dasharray: 5 4; }
 .sc-tick { stroke: var(--ol-color-ink-secondary); stroke-width: 2; stroke-linecap: round; }
 .sc-head { fill: var(--ol-color-ink); }
 .sc-eq { stroke: var(--ol-color-amber); stroke-width: 2.5; stroke-linecap: round; }

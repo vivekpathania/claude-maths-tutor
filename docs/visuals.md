@@ -74,7 +74,7 @@ A scene is a **contract plus a drawing**, written by two different agents:
 | `angle` | `"T@B"` (polygon vertex) or an angle-mark id | degrees |
 | `perimeter` / `area` | a polygon id (area also a rect id) | a number |
 | `count` | a group id (an array's id); optional `"where": {"on": true}` for the shaded ones | a whole number. "None shaded" is `where: {on: true}` equals `0` — state it, or nothing checks it. |
-| `value` | a number-line point id | the number it sits at |
+| `value` | a number-line point id, or a chain node (`"CH.n3"`) | the number it sits at, or the number the chain reaches |
 | *(not a measure)* `mustNotShow` | `["text", ...]` | the picture may print none of these as a label |
 
 `mustNotShow` is how a **stimulus** picture avoids giving its own answer away. It
@@ -91,7 +91,8 @@ macros may not share an id).
 |---|---|---|
 | `triangle` | `sides: [a, b, c]` **or** `angles: [A, B, C]` (+ optional `base`); `names`, `unit` (default `"cm"`), `show: {sides, angles, ticks, rightMark, vertices}` | a is opposite A, so a=\|BC\|, b=\|CA\|, c=\|AB\|. **Equal sides get matching tick marks and a 90° corner gets its square, both worked out from the numbers** — never declared, so they cannot contradict the lengths. Impossible sides or angles are refused. Lays itself out: a right angle bottom-left, an isosceles on its odd side, otherwise the longest side as base. Defaults: `unit` cm; every `show` flag on except `angles` (built from `angles`, sides are off and angles on). |
 | `numberLine` | `min`, `max`, `step`, `labelEvery`, `hideLabels: [values]`, `points: [{id, at, label}]`, `arrows` | A point's value is read back from where it is drawn. `hideLabels` leaves a number off the line so a point cannot be read from its own tick label — **but that leaves a gap in the numbers written (`-5 -4 _ -2 -1`) that the child can read the answer off, and the checker warns.** Prefer `labelEvery: 5`: they are given `-5, 0, 5` and must count to the point. Defaults: `step` 1, `labelEvery` 1, `arrows` on. |
-| `array` | `rows`, `cols`, `shaded` (first n in reading order) **or** `shadedCells: [[r,c],...]`, `shape: "dot" \| "square"` | Counts are measured from the dots drawn. Defaults: `shaded` 0, `shape` `"dot"`. |
+| `array` | `rows`, `cols`, `shaded` (first n in reading order) **or** `shadedCells: [[r,c],...]`, `shape: "dot" \| "square"`, `splitAfter`, `partLabels` | Counts are measured from the dots drawn. `splitAfter: 10` cuts the array after the 10th column with a dashed line — how "10 lots plus the rest" is shown — and tags every cell `part` `"L"` or `"R"`, so each side is counted with the ordinary `count` measure: `{"measure":"count","of":"AR","where":{"part":"L"},"equals":40}`. `partLabels: ["10 fours = 40", "4 fours = 16"]` writes one label under each part. Defaults: `shaded` 0, `shape` `"dot"`, no split. |
+| `chain` | `start`, `ops` (1–4 steps, each `"×2"`, `"÷2"`, `"+10"` or `"−13"`) | A number put through a short run of steps: `start: 12, ops: ["×2","×2"]` draws `12 →(×2) 24 →(×2) 48`. **The macro does the arithmetic**, so the numbers drawn cannot contradict the steps drawn — you state the end with `{"measure":"value","of":"CH.n3","equals":48}` and the checker recomputes it. Nodes are `CH.n1`, `CH.n2`, … in order. This is how doubling and halving are taught; reach for it before writing a chain out of text and arrows by hand. |
 
 ### Atoms — for what no macro covers
 

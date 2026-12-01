@@ -279,7 +279,7 @@
 
   // array — rows × cols of dots, the first `shaded` (reading order) filled.
   function mArray(m, cx) {
-    checkKeys(cx, m, ['m', 'id', 'at', 'rows', 'cols', 'shaded', 'shadedCells', 'shape'], 'array');
+    checkKeys(cx, m, ['m', 'id', 'at', 'rows', 'cols', 'shaded', 'shadedCells', 'shape', 'splitAfter', 'partLabels'], 'array');
     var id = m.id || 'AR', rows = m.rows, cols = m.cols;
     if (!Number.isInteger(rows) || !Number.isInteger(cols) || rows < 1 || cols < 1 || rows * cols > 200)
       return fail(cx, id + ': rows and cols must be whole numbers, with at most 200 in all.');
@@ -296,18 +296,89 @@
       return fail(cx, id + ': shaded must be a whole number from 0 to ' + (rows * cols) + '.');
     }
     var shadedN = m.shaded == null ? 0 : m.shaded;
+
+    // splitAfter divides the array into two parts, which is how "10 lots plus
+    // the rest" is taught. Each cell carries part 'L' or 'R', so the parts are
+    // counted with the ordinary `count` measure and its `where` clause —
+    // `{"measure":"count","of":"AR","where":{"part":"L"},"equals":40}`.
+    var split = m.splitAfter;
+    if (split != null && (!Number.isInteger(split) || split < 1 || split >= cols))
+      return fail(cx, id + ': splitAfter must be a whole number from 1 to ' + (cols - 1) + ' (the column it splits after).');
+    var labels = m.partLabels;
+    if (labels != null) {
+      if (split == null) return fail(cx, id + ': partLabels needs splitAfter — there are no parts to label.');
+      if (!Array.isArray(labels) || labels.length !== 2) return fail(cx, id + ': partLabels must be two strings, the left part then the right.');
+    }
+
     cx.pxCap = ARRAY_PX_PER_UNIT;
     for (var r = 0; r < rows; r++) {
       for (var c = 0; c < cols; c++) {
         var on = cells ? !!cells[r + ',' + c] : (r * cols + c) < shadedN;
+        var part = split == null ? null : (c < split ? 'L' : 'R');
         add(cx, shape === 'square'
-          ? { a: 'rect', x: c - 0.45, y: -r - 0.45, w: 0.9, h: 0.9, on: on, group: id, row: r, col: c }
-          : { a: 'circle', x: c, y: -r, r: 0.38, on: on, group: id, row: r, col: c });
+          ? { a: 'rect', x: c - 0.45, y: -r - 0.45, w: 0.9, h: 0.9, on: on, group: id, row: r, col: c, part: part }
+          : { a: 'circle', x: c, y: -r, r: 0.38, on: on, group: id, row: r, col: c, part: part });
+      }
+    }
+
+    if (split != null) {
+      var top = 0.62, bot = -(rows - 1) - 0.62, xs = split - 0.5;
+      add(cx, { a: 'segment', id: id + '.split', x1: xs, y1: top, x2: xs, y2: bot,
+                ticks: 0, label: null, arrow: null, split: true });
+      if (labels) {
+        var mid = [(split - 1) / 2, split + (cols - split - 1) / 2];
+        labels.forEach(function (text, n) {
+          add(cx, { a: 'text', x: mid[n], y: bot - 0.1, text: cleanText(cx, text, id + '.partLabels[' + n + ']'),
+                    dir: [0, -1], gap: 0.5, cls: 'marker' });
+        });
       }
     }
   }
 
-  var MACROS = { triangle: mTriangle, numberLine: mNumberLine, array: mArray };
+
+  // chain — a number put through a short run of steps: 12 →(×2) 24 →(×2) 48.
+  // Doubling and halving are taught as a CHAIN, and a chain written out by hand
+  // is a chain whose arithmetic nobody checked. So the macro does the sums
+  // itself from `start` and `ops`: the numbers drawn cannot contradict the
+  // steps drawn, the same bargain the triangle macro makes with its ticks.
+  var OP_RE = /^\s*([\u00d7x*\u00f7\/+\-\u2212])\s*(\d+(?:\.\d+)?)\s*$/;
+
+  function mChain(m, cx) {
+    checkKeys(cx, m, ['m', 'id', 'at', 'start', 'ops'], 'chain');
+    var id = m.id || 'CH';
+    if (typeof m.start !== 'number' || !isFinite(m.start))
+      return fail(cx, id + ': start must be a number — the number the chain begins at.');
+    if (!Array.isArray(m.ops) || m.ops.length < 1 || m.ops.length > 4)
+      return fail(cx, id + ': ops must be a list of 1 to 4 steps, each like "×2", "÷2", "+10" or "−13".');
+
+    var v = m.start, nodes = [v], labels = [];
+    for (var i = 0; i < m.ops.length; i++) {
+      var mm = OP_RE.exec(String(m.ops[i]));
+      if (!mm) return fail(cx, id + ': step "' + m.ops[i] + '" is not a step — write "×2", "÷2", "+10" or "−13".');
+      var op = mm[1], n = parseFloat(mm[2]);
+      if ((op === '\u00f7' || op === '/') && n === 0) return fail(cx, id + ': a step cannot divide by 0.');
+      v = (op === '\u00d7' || op === 'x' || op === '*') ? v * n
+        : (op === '\u00f7' || op === '/') ? v / n
+        : (op === '+') ? v + n : v - n;
+      v = Math.round(v * 1000) / 1000;
+      if (Math.abs(v) > 1e6) return fail(cx, id + ': the chain reaches ' + v + ', too big to draw.');
+      nodes.push(v);
+      labels.push(op === 'x' || op === '*' ? '\u00d7' + mm[2] : op === '/' ? '\u00f7' + mm[2] : op + mm[2]);
+    }
+
+    var PITCH = 3.4;
+    nodes.forEach(function (num, k) {
+      add(cx, { a: 'text', id: id + '.n' + (k + 1), x: k * PITCH, y: 0, text: String(num),
+                dir: [0, 0], gap: 0, cls: 'free', anchor: 'middle', num: num, chain: id });
+    });
+    labels.forEach(function (text, k) {
+      var x0 = k * PITCH + 0.95, x1 = (k + 1) * PITCH - 0.95;
+      add(cx, { a: 'segment', id: id + '.s' + (k + 1), x1: x0, y1: 0, x2: x1, y2: 0,
+                ticks: 0, arrow: 'end', label: text });
+    });
+  }
+
+  var MACROS = { triangle: mTriangle, numberLine: mNumberLine, array: mArray, chain: mChain };
 
   /* ── atoms (authored directly) ───────────────────────────────────────── */
 
@@ -372,7 +443,7 @@
 
   /* ── expand: items → atoms ───────────────────────────────────────────── */
 
-  var MACRO_ID = { triangle: 'T', numberLine: 'NL', array: 'AR' };   // the id a macro uses when none is given
+  var MACRO_ID = { triangle: 'T', numberLine: 'NL', array: 'AR', chain: 'CH' };   // the id a macro uses when none is given
 
   // Every macro draws around the origin; "at": [x, y] moves everything it made,
   // so several can sit side by side. Lengths, angles and counts are unchanged by
@@ -480,7 +551,8 @@
       }
       case 'value': {
         p = cx.byId[ref];
-        if (!p || p.a !== 'point' || !p.axis) return { err: 'no number-line point called "' + ref + '"' };
+        if (p && p.num != null) return { got: p.num };          // a chain node
+        if (!p || p.a !== 'point' || !p.axis) return { err: 'no number-line point or chain node called "' + ref + '"' };
         var ax = cx.axes[p.axis];
         return { got: ax.v0 + (p.x - ax.x0) / ax.k };
       }
@@ -651,10 +723,23 @@
       } else if (a.group) {
         var e = g[a.group] || (g[a.group] = { total: 0, on: 0, rows: 0, cols: 0 });
         e.total++; if (a.on) e.on++;
+        if (a.part) e[a.part] = (e[a.part] || 0) + 1;
         e.rows = Math.max(e.rows, a.row + 1); e.cols = Math.max(e.cols, a.col + 1);
       }
     });
-    Object.keys(g).forEach(function (k) { out.push('array ' + k + ': ' + g[k].rows + ' rows × ' + g[k].cols + ' columns, ' + g[k].on + ' of ' + g[k].total + ' shaded'); });
+    Object.keys(g).forEach(function (k) {
+      var line = 'array ' + k + ': ' + g[k].rows + ' rows × ' + g[k].cols + ' columns, ' + g[k].on + ' of ' + g[k].total + ' shaded';
+      if (g[k].L) line += '; split into two parts of ' + g[k].L + ' and ' + g[k].R + ' (part L and part R)';
+      out.push(line);
+    });
+    var ch = {};
+    cx.atoms.forEach(function (a) { if (a.chain) (ch[a.chain] = ch[a.chain] || []).push(a); });
+    Object.keys(ch).forEach(function (k) {
+      var ns = ch[k].map(function (a) { return a.num; });
+      var ops = cx.atoms.filter(function (a) { return a.a === 'segment' && a.id && a.id.indexOf(k + '.s') === 0; })
+        .map(function (a) { return a.label; });
+      out.push('chain ' + k + ': ' + ns.map(function (n, i) { return (i ? ' →(' + (ops[i - 1] || '?') + ')→ ' : '') + n; }).join(''));
+    });
     Object.keys(cx.axes).forEach(function (id) {
       var ticks = cx.atoms.filter(function (a) { return a.tick && a.id.indexOf(id + '.') === 0; });
       var vals = ticks.map(function (a) { return a.value; });
@@ -847,7 +932,7 @@
     atoms.forEach(function (a) {                  // then lines, ticks, marks
       if (a.a === 'segment') {
         var dx = a.x2 - a.x1, dy = a.y2 - a.y1, len = Math.sqrt(dx * dx + dy * dy) || 1, ux = dx / len, uy = dy / len;
-        if (!a.virtual) line(a.tick ? 'sc-tick' : 'sc-seg', a.x1, a.y1, a.x2, a.y2);
+        if (!a.virtual) line(a.tick ? 'sc-tick' : a.split ? 'sc-split' : 'sc-seg', a.x1, a.y1, a.x2, a.y2);
         if (a.arrow === 'both' || a.arrow === 'end' || a.arrow === true) head(a.x2, a.y2, ux, uy);
         if (a.arrow === 'both' || a.arrow === 'start') head(a.x1, a.y1, -ux, -uy);
         if (a.ticks) {                            // equal-length marks across the middle
