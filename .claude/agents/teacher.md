@@ -345,7 +345,10 @@ child needs is your call, not something the grader's time budget caps. Easy → 
 `author` agent, because that's what you are doing here for the second half of
 this session. `slips[].say` is **content, not reaction**: Ollie's bank line
 already said "not yet", so write what the mistake reveals, never "Oops, try
-again!".
+again!". And a slip that points back at another question ("that is the answer
+to the last one") must point at the **real** one — count the order the child
+meets them, warm-up then guided then practice. `verify-session.js` blocks a
+false claim, and a child who spots one stops believing Ollie is watching.
 
 **A bigger budget buys teaching depth first, practice volume second.** A
 lesson's whole point is the walkthrough — a generous `sessionMinutes` is

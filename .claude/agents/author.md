@@ -85,6 +85,21 @@ none of these fits, and keep it snake_case.
 **A slip key must never equal the correct answer.** That would mark a right
 answer wrong. Check each one.
 
+**Every claim a slip makes about the session must be true.** A slip may point
+at another question — *"that is the answer to the last question"*, *"you did
+that one earlier"* — and it is a good move: it names what the child actually
+did. But the pointer has to be right. A real session shipped a slip reading
+*"that is the answer to the last question"* naming an answer from **two**
+questions back; the maths in the message was fine, and the child could
+disprove it by looking up the screen. That costs you more trust than a plain
+wrong answer does, because it makes Ollie look like she is not watching.
+
+So before you write a backward reference, count the questions in the order the
+child meets them (warm-up, then guided, then practice) and check the answer you
+are naming is really there. "The last question" means the one immediately
+before this one. If you are not certain, say the maths instead — *"that is
+24 × 4"* — and drop the reference. `verify-session.js` blocks a false one.
+
 ## Writing the questions
 
 - `brief.difficultyTier` sets the band: `easy` (confidence, single-step,

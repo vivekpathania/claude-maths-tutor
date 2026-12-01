@@ -129,6 +129,13 @@ function parseAnswer(raw) {
   return { kind: 'text', v: s };
 }
 
+// One comparable string for an answer or a slip key, so "7.0", "7" and "£7" match.
+function normOf(parsed, raw) {
+  return parsed.kind === 'number'    ? String(parsed.v)
+       : parsed.kind === 'remainder' ? `${parsed.q}r${parsed.r}`
+       : String(raw == null ? '' : raw).trim();
+}
+
 // Division where the stated answer carries a remainder: verify a ÷ b = q rem r.
 function checkRemainder(ask, ans) {
   const src = normaliseExpr(ask);
@@ -288,6 +295,50 @@ function checkVisual(v, where, claimText, out, strict) {
   }
 }
 
+// A slip may point at another question ("that is the answer to the last one").
+// The maths can be right while the POINTER is wrong, and the child can disprove
+// it by looking at the screen — which is how a slip reading "the answer to the
+// last question" shipped naming an answer two questions back. So every
+// positional claim is checked against the real question order.
+const BACK_ONE_RE = /\b(the (last|previous) (question|one)|the question before|the one before)\b/i;
+const BACK_ANY_RE = /\b(earlier|before|already|a moment ago|further up|the first question)\b/i;
+
+function checkSlipClaim(normSlip, say, items, qi, key, tag, out) {
+  const text = String(say == null ? '' : say);
+  const answerAt = (n) => {
+    const prev = items[n] && items[n].q;
+    if (!prev) return null;
+    return normOf(parseAnswer(prev.answer), prev.answer);
+  };
+
+  if (BACK_ONE_RE.test(text)) {
+    if (qi === 0) {
+      out.errors.push({ where: tag,
+        msg: `Slip "${key}" says it is the previous question's answer, but this is the first question.` });
+      return;
+    }
+    const prev = answerAt(qi - 1);
+    if (prev !== null && prev !== normSlip)
+      out.errors.push({ where: tag,
+        msg: `Slip "${key}" claims to be the previous question's answer, but that answer is ${prev}. ` +
+             `Name the right question, or drop the claim.` });
+    return;
+  }
+
+  // A looser "earlier" only has to match SOME question the child has already done.
+  if (BACK_ANY_RE.test(text)) {
+    let seen = false;
+    for (let n = 0; n < qi; n++) if (answerAt(n) === normSlip) { seen = true; break; }
+    if (!seen && qi > 0)
+      out.errors.push({ where: tag,
+        msg: `Slip "${key}" says the child met this answer earlier, but no earlier question in this ` +
+             `session has that answer.` });
+    if (qi === 0)
+      out.errors.push({ where: tag,
+        msg: `Slip "${key}" refers back to earlier work, but this is the first question.` });
+  }
+}
+
 /* ── question collection (supports both session shapes) ───────────────────── */
 
 // Walks the session through the SAME ordering the child's page and the
@@ -418,7 +469,7 @@ function verify(session) {
 
   const seenIds = new Map();
 
-  for (const { q, where } of items) {
+  for (const [qi, { q, where }] of items.entries()) {
     const tag = `${where}${q.id ? ` (${q.id})` : ''}`;
 
     if (!q.ask || !String(q.ask).trim()) {
@@ -479,13 +530,11 @@ function verify(session) {
 
     // ── slips: a predicted wrong answer must never be the right answer
     if (q.slips && typeof q.slips === 'object') {
-      const normRight = ans.kind === 'number' ? String(ans.v)
-                      : ans.kind === 'remainder' ? `${ans.q}r${ans.r}` : String(q.answer).trim();
+      const normRight = normOf(ans, q.answer);
 
       for (const key of Object.keys(q.slips)) {
         const sp = parseAnswer(key);
-        const normSlip = sp.kind === 'number' ? String(sp.v)
-                       : sp.kind === 'remainder' ? `${sp.q}r${sp.r}` : String(key).trim();
+        const normSlip = normOf(sp, key);
 
         if (normSlip === normRight)
           errors.push({ where: tag,
@@ -500,6 +549,7 @@ function verify(session) {
             errors.push({ where: tag, msg: `Slip "${key}" has no "say" text.` });
           if (!sv.code || !String(sv.code).trim())
             warnings.push({ where: tag, msg: `Slip "${key}" has no error code.` });
+          checkSlipClaim(normSlip, sv.say, items, qi, key, tag, out);
         }
       }
     }
