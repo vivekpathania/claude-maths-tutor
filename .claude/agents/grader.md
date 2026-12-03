@@ -209,6 +209,23 @@ Walk this logic, using the **real history**, not a fixed script:
     advancing on schedule.
   - `hintsMax` steps down as levels advance (e.g. 2 → 1 → 0), `difficultyTier`
     steps up (`easy` → `core` → `stretch`) in step with it.
+  - **A clean, fast session raises the tier.** ≥90% clean with zero hints and
+    zero reveals, finished comfortably inside `sessionMinutes`, steps
+    `difficultyTier` up one (`easy` → `core` → `stretch`) on the next session.
+    The level number alone is not the difficulty — a child who scores 12/12
+    unaided at `core` has told you `core` is no longer a measurement, and
+    sending more of it wastes a day. Capped at `stretch`; never skip a step,
+    and never raise the tier in the same session as a reveal or a hold.
+  - **A check is always at `stretch`.** Mastery means the hard end of the
+    topic, unaided — so do not move to `check` from `easy` or `core`. If the
+    trend says the child is ready but they have never sat a `stretch`
+    practice, give them one first, then check. `save-grading.js` refuses a
+    `mastered` verdict on a check built below `stretch`, so a check written at
+    `core` cannot be passed at all: it wastes the child's session.
+  - **A topic the child already knows is the parent's call, not a shortcut
+    here.** Do not skip phases because two sessions looked easy. The lever
+    for "school already covered this" is `schoolCovered` on the topic, which
+    routes to a 10-question placement instead of a lesson.
 - `checkOutcome: "fail"`, `checkAttempts` now 1 → back to `practice` at a
   level you judge appropriate (often one below where the check was attempted
   from), with a **different** angle noted in `instructions` — not the same

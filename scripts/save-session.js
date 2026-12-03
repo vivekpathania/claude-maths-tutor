@@ -101,8 +101,15 @@ async function main() {
   // the brief asked for should be caught here, not trusted. Only enforced
   // when there is an actual brief to check against, for this topic, with a
   // count set — a hand-built or legacy session with no brief is not blocked.
+  // The tier this session was actually built at. It exists only in the brief, and the
+  // brief is overwritten on the next run — so unless it is stamped onto the session
+  // here, nothing afterwards can tell whether a child has ever answered a hard
+  // question. The whole topic history was blind to difficulty for this reason.
+  let builtAtTier = null;
   if (s.topicId) {
     const brief = await getDoc(`brief/${s.childId}`);
+    if (brief && brief.topicId === s.topicId && typeof brief.difficultyTier === 'string')
+      builtAtTier = brief.difficultyTier;
     if (brief && brief.topicId === s.topicId && Number.isInteger(brief.questionCount)) {
       const budgeted = countBudgetedQuestions(s);
       if (s.kind === 'lesson') {
@@ -141,6 +148,8 @@ async function main() {
     ...(s.topicId       ? { topicId:       s.topicId       } : {}),
     ...(s.topicName     ? { topicName:     s.topicName     } : {}),
     ...(s.kind          ? { kind:          s.kind          } : {}),
+    // Authored tier wins if a session carries one; otherwise the brief's.
+    ...((s.difficultyTier || builtAtTier) ? { difficultyTier: s.difficultyTier || builtAtTier } : {}),
     ...(s.sessionTopics ? { sessionTopics: s.sessionTopics } : {}),
     ...(s.lessonContent ? { lessonContent: s.lessonContent } : {}),
     ...(s.uiMode        ? { uiMode:        s.uiMode        } : {}),

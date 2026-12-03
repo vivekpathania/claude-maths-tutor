@@ -60,6 +60,7 @@ script ends with `.finally(() => close())`. If you write a new one, do the same.
   "lastDate": "18/10/2026",
   "sessionHistory": [
     { "sessionId": "...", "date": "...", "kind": "practice", "phase": "practice", "practiceLevel": 2,
+      "difficultyTier": "core",                      // how hard it was; null on older entries
       "score": 8, "total": 10,                       // score = COMPLETION (got there in the end)
       "cleanScore": 6,                               // UNAIDED (right first try, no hints) — the mastery number; null on older entries
       "dominantErrors": ["wrong_column"],
@@ -373,6 +374,12 @@ defaults it may deviate from (and should, when the data says otherwise):
   advance on schedule just because a session happened.
 - `hintsMax` steps down as levels advance (2 → 1 → 0), `difficultyTier` steps
   up (`easy` → `core` → `stretch`) in step with it.
+- A session at ≥90% clean with no hints, no reveals and comfortably inside the
+  time budget **raises `difficultyTier` one step**. A perfect score at `core`
+  says `core` has stopped measuring anything.
+- **A check is always `stretch`.** `save-grading.js` refuses `mastered` on a
+  check built below it — a topic closed on its easy half was never mastered.
+  Retests are exempt: a placement already carries three stretch questions.
 - A check fail → back to practice, a level grader judges appropriate, with a
   **different** angle — never the same questions again.
 - A second consecutive check fail → **mandatory backtrack** to the lowest

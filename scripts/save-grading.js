@@ -24,9 +24,12 @@ const VALID_VERDICTS = ["unassessed", "weak", "partial", "known", "mastered"];
 const PHASES         = ["placement", "lesson", "practice", "check", "retest"];
 const VALID_PHASES   = [...PHASES, "mastered"]; // topicStatus.stage can also be "mastered" (closed)
 
+// Throws rather than exiting, so the rules below can be tested without spawning a
+// process. The CLI entry at the bottom catches it and prints exactly what it always
+// printed. `fail` still never returns, so every caller's control flow is unchanged.
+class SaveRefused extends Error {}
 function fail(msg) {
-  console.error("✗ " + msg);
-  process.exit(1);
+  throw new SaveRefused(msg);
 }
 
 const { countQuestions, orderedQuestions, normalizeTeach } = require("../public/session-shape.js");
@@ -293,12 +296,37 @@ function validateBrief(b, topicId) {
 // Pure — no I/O, no writes. Called BEFORE any database write so a bad file
 // fails closed instead of partially landing (marks/feedback already written,
 // then rejected on the topicStatus step — that was the bug this guards).
-function checkHardInvariants(prev, g) {
+// Which stage a history entry records. `sat` is the session's own stage, `next` is
+// where the grader has decided to send the child — recording the second as the first
+// is the bug this exists to name. Falls back to `next` only for entries written
+// before sessions carried a stage.
+function buildHistoryEntryStage(sat, next) {
+  return {
+    phase: sat ? sat.phase : (next ? next.phase : null),
+    practiceLevel: sat ? (sat.practiceLevel ?? null) : null,
+  };
+}
+
+function checkHardInvariants(prev, g, session) {
   let checkAttempts = prev.checkAttempts || 0;
   let backtrackTo = null;
 
   if (g.checkOutcome === "pass") {
     if (g.verdict !== "mastered") fail(`checkOutcome is "pass" — verdict must be "mastered" (got "${g.verdict}").`);
+    // Mastered means the child can do the HARD end of this topic unaided. A check
+    // sat at "easy" or "core" has not shown that, however clean the score: it closes
+    // the topic on the half the child found comfortable. This is enforced here, not
+    // left to the grader's prompt, for the same reason the pass/fail rule above is —
+    // a prompt can be reasoned out of a rule and a script cannot.
+    //
+    // A retest is exempt: it confirms a `known` verdict earned on a placement, and
+    // every placement carries three stretch questions of its own.
+    const tier = session && typeof session.difficultyTier === "string" ? session.difficultyTier : null;
+    if (session && session.kind === "check" && tier && tier !== "stretch")
+      fail(`This check was built at "${tier}" tier, so passing it cannot mean "mastered" — ` +
+           "the child has not answered a stretch question on this topic unaided.\n" +
+           "  Do not mark it failed to get around this — the child did nothing wrong.\n" +
+           "  Queue a stretch check instead, and grade this one once they have sat it.");
     checkAttempts = 0;
   } else if (g.checkOutcome === "fail") {
     if (g.verdict === "mastered") fail('checkOutcome is "fail" — verdict cannot be "mastered".');
@@ -346,8 +374,16 @@ async function mergeTopicStatus(childId, sessionId, g, verdict, checkAttempts, b
   const cyc = g._cycleOutcomes || [];
 
   const historyEntry = {
-    sessionId, date: today, kind: g._sessionKind || null, phase: g.stage ? g.stage.phase : null,
-    practiceLevel: g.stage ? (g.stage.practiceLevel ?? null) : null,
+    sessionId, date: today, kind: g._sessionKind || null,
+    // The stage this session was SAT at, read from the session itself — not from
+    // g.stage, which is where the grader has decided to send the child NEXT. Those
+    // are different things, and recording the second as the first made the history
+    // unreadable: a level-2 practice that earned a promotion to check was filed as
+    // having been sat at no level at all, so "read the trend" had nothing to read.
+    ...buildHistoryEntryStage(g._sessionStage, g.stage),
+    // How hard it was. Stamped on the session by save-session.js from the brief;
+    // null on anything queued before that existed.
+    difficultyTier: g._sessionTier ?? null,
     score: histScore, total: histTotal,
     // Unaided first-try count — the mastery trend the grader reads across
     // sessions, distinct from `score` (eventual completion). Null on entries
@@ -494,7 +530,7 @@ async function main() {
          "  recounting, re-run with --resume.");
   const { checkAttempts, backtrackTo } = alreadyMerged
     ? { checkAttempts: prevTopic.checkAttempts || 0, backtrackTo: prevTopic.backtrackTo ?? null }
-    : checkHardInvariants(prevTopic, g);
+    : checkHardInvariants(prevTopic, g, session);
   validateTeachingProfile(g.teachingProfile, session.kind || null);
 
   // Deterministic cross-check: warn (do not block) if the agent's marks
@@ -563,6 +599,9 @@ async function main() {
   // ── Write 3: topicStatus merge ────────────────────────────────────────────
   g._sessionStats = statsFromAttempts(session);
   g._sessionKind = session.kind || null;
+  // What this session actually was, for the history entry above.
+  g._sessionStage = session.stage || null;
+  g._sessionTier = typeof session.difficultyTier === "string" ? session.difficultyTier : null;
   // How long the child actually took, from the page's own /finish summary —
   // the grader's "Session size" rule needs this to tell whether a past
   // session finished comfortably inside its budget or ran close to it.
@@ -603,7 +642,14 @@ async function main() {
 
 if (require.main === module) {
   main()
-    .catch((e) => { console.error("✗ save-grading failed:", e.message); process.exitCode = 1; })
+    .catch((e) => {
+      // A refusal is a rule doing its job: print it the way it has always read,
+      // without a stack trace. Anything else is a genuine crash.
+      if (e instanceof SaveRefused) console.error("✗ " + e.message);
+      else console.error("✗ save-grading failed:", e.message);
+      process.exitCode = 1;
+    })
     .finally(() => close());
 }
-module.exports = { markOf, countCorrect, todayDMY, todayISO };
+module.exports = { markOf, countCorrect, todayDMY, todayISO,
+                   checkHardInvariants, buildHistoryEntryStage, SaveRefused };
