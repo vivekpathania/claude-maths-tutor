@@ -469,6 +469,17 @@ function verify(session) {
 
   const seenIds = new Map();
 
+  // A check or retest offers no help at all, and its slips carry say:"" on purpose —
+  // the code is still recorded on the attempt (silent diagnostic capture) but nothing
+  // is shown, because a coaching line during an assessment teaches. Read from uiMode,
+  // not from `kind`: uiMode is what the child's page actually obeys.
+  //
+  // Anywhere help IS offered, a slip with no words is a slip that does nothing, so it
+  // stays an error there. This rule had no exception until the first check session was
+  // built, months in, and rejected all 47 of its slips.
+  const ui = session.uiMode || {};
+  const silentSlips = ui.hintsMax === 0 && ui.allowReveal === false;
+
   for (const [qi, { q, where }] of items.entries()) {
     const tag = `${where}${q.id ? ` (${q.id})` : ''}`;
 
@@ -545,8 +556,13 @@ function verify(session) {
         if (!sv || typeof sv !== 'object') {
           errors.push({ where: tag, msg: `Slip "${key}" has no message.` });
         } else {
-          if (!sv.say || !String(sv.say).trim())
+          const hasSay = sv.say && String(sv.say).trim();
+          if (!hasSay && !silentSlips)
             errors.push({ where: tag, msg: `Slip "${key}" has no "say" text.` });
+          // ...and the mirror of it: words shown during an assessment are coaching.
+          if (hasSay && silentSlips)
+            warnings.push({ where: tag,
+              msg: `Slip "${key}" has "say" text, but this session offers no help — it would coach during a check.` });
           if (!sv.code || !String(sv.code).trim())
             warnings.push({ where: tag, msg: `Slip "${key}" has no error code.` });
           checkSlipClaim(normSlip, sv.say, items, qi, key, tag, out);
