@@ -171,7 +171,11 @@ async function sessionMode() {
     const first = child && child.name ? String(child.name).trim().split(/\s+/)[0] : '';
     const personal = first ? collectBank().personal.map((l) => l.replace(/\{name\}/g, first)) : [];
     if (!first) console.warn('⚠ no child name found — lines that use the name get no recording.');
-    const clips = keyed(texts.concat(personal));
+    // Personal lines FIRST: the greeting is a name-bearing clip and is the very
+    // first thing Ollie says, while the authored lines are mostly hints, wanted
+    // only if the child gets stuck. The page gates its opening on the first chunk
+    // of this list, so what goes first here is what it waits for.
+    const clips = keyed(personal.concat(texts));
     const audio = db.collection('audio');
     const keys = [...clips.keys()];
     const have = new Set((await audio.find({ _id: { $in: keys } }, { projection: { _id: 1 } }).toArray()).map((d) => String(d._id)));
@@ -205,7 +209,13 @@ async function sessionMode() {
     if (gone.deletedCount) console.log(`  removed ${gone.deletedCount} clip(s) belonging to other sessions`);
 
     // Link only what really exists, so the page never offers a button that plays nothing.
-    const linked = [...stored].sort();
+    // In the order Ollie says them, NOT sorted. The keys are hashes, so sorting
+    // them scrambled the list into random order - and public/ollie-voice.js gates
+    // the child's start on the first chunk of it, believing it to be the opening
+    // of the session. It was waiting for an arbitrary twelve clips while the lines
+    // she actually speaks first arrived later, each one then timing out into a
+    // silent bubble. Invisible locally, where every fetch returns in a millisecond.
+    const linked = keys.filter((k) => stored.has(k));
     const upd = await db.collection('sessions').updateOne({ _id: s.id }, { $set: { audio: { voice, version: Speech.VERSION, clips: linked } } });
     if (!upd.matchedCount) console.warn(`⚠ sessions/${s.id} is not in the database yet — clips are stored but not linked. Save the session first.`);
     console.log(`\n${linked.length} clip(s) linked to ${s.id}`);

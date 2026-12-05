@@ -131,6 +131,30 @@
     return p;
   }
 
+  // The bank keys this register can reach, IN THE ORDER she is likely to say them,
+  // or null if the lines are not there to check against (then everything is fetched,
+  // as before). BANK declares each register's moments roughly in the order a session
+  // meets them - greeting, warm-up, first question, reactions, close - so walking it
+  // in declaration order is the running order, near enough, and the clips needed in
+  // the first half-minute are the first ones off the wire.
+  function bankKeysFor(reg) {
+    var L = window.OllieLines;
+    if (!manifest || typeof Speech === 'undefined' || !L || !L.BANK) return null;
+    var moments = L.BANK[reg] || L.BANK.practice;
+    if (!moments) return null;
+    var out = [], seen = {};
+    for (var m in moments) {
+      if (!has(moments, m)) continue;
+      moments[m].forEach(function (line) {
+        // A {name} line is rendered per child into the session's own clips, not the
+        // bank, so it simply will not match here.
+        var k = Speech.clipKey(String(line).replace(/\{name\}/g, name), manifest.voice);
+        if (k && !seen[k] && has(manifest.clips, k)) { seen[k] = true; out.push(k); }
+      });
+    }
+    return out;
+  }
+
   // Which clip says this exact text: { key, bank } or null.
   function clipOf(text) {
     if (typeof Speech === 'undefined') return null;
@@ -205,11 +229,12 @@
       var chunks = [];
       for (var c = 0; c < todo.length; c += BATCH) chunks.push(todo.slice(c, c + BATCH));
       opening = chunks.length ? fetchBatch(chunks[0]) : Promise.resolve();
-      opening.then(function () {                       // the rest, one chunk after another
-        return chunks.slice(1).reduce(function (p, ch) {
-          return p.then(function () { return fetchBatch(ch); });
-        }, Promise.resolve());
-      }).catch(function () {});
+      // The rest all at once, not one chunk after another. On a serverless host
+      // every batch pays its own cold start and database handshake, so chaining
+      // them made the window in which a line can be spoken before its clip has
+      // landed three times longer than it needed to be. Same number of requests,
+      // a third of the wall time.
+      chunks.slice(1).forEach(function (ch) { fetchBatch(ch).catch(function () {}); });
     },
 
     // Resolves when the lines Ollie opens with are on the device, or after `ms`
@@ -224,11 +249,20 @@
       });
     },
 
-    // The whole bank is ~3.5 MB: pull it in the background so a line is already on the
-    // device by the time Ollie needs it. Call once the first screen is up.
+    // Pull the bank in the background so a line is already on the device by the time
+    // Ollie needs it. Call once the first screen is up, AFTER attach() has set the
+    // register.
+    //
+    // Only this register's lines. The bank holds every line for every register
+    // (~3.5 MB, one request each), but a practice session can never speak a teaching
+    // or assessment line - that was 88 of 157 files downloaded for nothing, competing
+    // for the connection with the session's own clips, which are the ones that go
+    // silent when they arrive late. A line from another register is not lost: it is
+    // fetched on demand, and a bank clip can stream from its URL meanwhile.
     prefetchBank: function () {
       if (!manifest) return;
-      var todo = Object.keys(manifest.clips), i = 0;
+      var todo = bankKeysFor(register) || Object.keys(manifest.clips);
+      var i = 0;
       function next() { if (i < todo.length) fetchClip(todo[i++], true).then(next, next); }
       next(); next(); next(); next();
     },
