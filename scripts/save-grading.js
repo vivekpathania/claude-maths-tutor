@@ -444,6 +444,22 @@ async function mergeTopicStatus(childId, sessionId, g, verdict, checkAttempts, b
   return topics[g.topicId];
 }
 
+// The feedback card is written by the `feedback` agent AFTER grading is decided,
+// into this same decision file. Saving before it runs commits an empty card and
+// says nothing is wrong — and downstream no one can tell "no card was needed"
+// from "the card never got written". A child then opens their page to silence on
+// the one question that beat them. Enforced here rather than in grader.md because
+// a prompt can be reasoned out of a rule; this cannot.
+function checkFeedbackReady(g, items) {
+  if (!g.needsFeedback || items.length) return;
+  fail(
+    `This decision sets needsFeedback: true but carries no feedback card.\n` +
+    '  The card is written by the `feedback` agent, into this same file, BEFORE saving.\n' +
+    '  Run it on this file, then save again.\n' +
+    '  If the child genuinely needs no card, set needsFeedback to false and say why.'
+  );
+}
+
 async function main() {
   const args = process.argv.slice(2);
   const resume = args.includes("--resume");
@@ -508,6 +524,8 @@ async function main() {
     }
     return item;
   });
+
+  checkFeedbackReady(g, items);
 
   await assertReachable();
 
@@ -652,4 +670,4 @@ if (require.main === module) {
     .finally(() => close());
 }
 module.exports = { markOf, countCorrect, todayDMY, todayISO,
-                   checkHardInvariants, buildHistoryEntryStage, SaveRefused };
+                   checkHardInvariants, buildHistoryEntryStage, checkFeedbackReady, SaveRefused };
