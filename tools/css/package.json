@@ -1,0 +1,14 @@
+{
+  "name": "ai-maths-tutor-css",
+  "version": "0.0.0",
+  "private": true,
+  "license": "MIT",
+  "description": "Build-time Tailwind for the child's page. Runs on the parent's Mac only, and the CSS it writes is committed. Deliberately NOT part of the app's own package.json: Netlify installs that one for the serverless function on every deploy, and nothing here is needed at run time. See docs/styling.md.",
+  "scripts": {
+    "build": "tailwindcss -c tailwind.config.js -i input.css -o ../../public/tailwind.css --minify"
+  },
+  "devDependencies": {
+    "@tailwindcss/forms": "0.5.10",
+    "tailwindcss": "3.4.17"
+  }
+}

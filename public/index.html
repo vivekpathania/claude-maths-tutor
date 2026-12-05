@@ -8,42 +8,8 @@
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="/design/ollie-theme/app.css">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:ital,wght@0,400;0,500;0,600;0,700;0,800;1,400&display=swap">
-<!-- Tailwind CSS CDN — this page is a single static file with no build step.
-     Colours resolve to the variables in theme.css so there is one palette. -->
 <link rel="stylesheet" href="/theme.css">
 <link rel="stylesheet" href="/ollie-kit/ollie/ollie.css">
-<script src="https://cdn.tailwindcss.com?plugins=forms"></script>
-<script>
-  tailwind.config = {
-    theme: {
-      extend: {
-        fontFamily: { sans: ['"Plus Jakarta Sans"', 'sans-serif'] },
-        colors: {
-          app: {
-            canvas: 'rgb(var(--rgb-canvas) / <alpha-value>)',
-            cream: 'rgb(var(--rgb-cream) / <alpha-value>)',
-            card: 'rgb(var(--rgb-card) / <alpha-value>)',
-            border: 'rgb(var(--rgb-border) / <alpha-value>)',
-            dark: 'rgb(var(--rgb-dark) / <alpha-value>)',
-            muted: 'rgb(var(--rgb-muted) / <alpha-value>)',
-            sage: 'rgb(var(--rgb-sage) / <alpha-value>)',
-            sageHover: 'rgb(var(--rgb-sage-hover) / <alpha-value>)',
-            sageLight: 'rgb(var(--rgb-sage-light) / <alpha-value>)',
-            sageHighlight: 'rgb(var(--rgb-sage-highlight) / <alpha-value>)',
-            peachBorder: 'rgb(var(--rgb-peach-border) / <alpha-value>)',
-            peachBg: 'rgb(var(--rgb-peach-bg) / <alpha-value>)',
-            peachText: 'rgb(var(--rgb-peach-text) / <alpha-value>)',
-            grayBox: 'rgb(var(--rgb-gray-box) / <alpha-value>)',
-            grayHover: 'rgb(var(--rgb-gray-hover) / <alpha-value>)',
-            dot: 'rgb(var(--rgb-dot) / <alpha-value>)',
-            ollieBg: 'rgb(var(--rgb-ollie-bg) / <alpha-value>)',
-            ollieBorder: 'rgb(var(--rgb-ollie-border) / <alpha-value>)'
-          }
-        }
-      }
-    }
-  };
-</script>
 <style>
 /* iPad/iOS Safari overlays the on-screen keyboard instead of shrinking the
    layout viewport, so CSS svh/dvh stay full-screen while the keyboard covers
@@ -64,6 +30,12 @@ body{min-height:100svh;min-height:var(--vvh,100svh)}
    one plugin default, not a general pattern. */
 .q-placeholder:focus{box-shadow:none!important}
 </style>
+<!-- Tailwind, built from the classes this page actually uses and committed:
+     tools/css, `npm run build`. It was a 408 KB CDN script in the head that
+     compiled the CSS in the browser, so nothing painted until it had downloaded
+     and run. This is 17 KB and blocks nothing. Last in <head> on purpose — the
+     CDN injected its styles at run time, after everything here. -->
+<link rel="stylesheet" href="/tailwind.css">
 </head>
 <body class="session-body">
 <header class="page-header">
@@ -130,7 +102,12 @@ body{min-height:100svh;min-height:var(--vvh,100svh)}
   </div>
 
   <!-- Single-column screens: loading, error, feedback, start, close, lesson, review. -->
-  <div id="stage-single"></div>
+  <!-- Painted before any script runs, so the page is never blank while the session
+       is fetched. The first singleCard() wipes it, so nothing has to remove it. -->
+  <div id="stage-single"><div class="session-card boot-loader" role="status" aria-live="polite">
+    <div class="boot-loader__dots" aria-hidden="true"><span></span><span></span><span></span></div>
+    <p class="boot-loader__text">Getting today&rsquo;s maths ready&hellip;</p>
+  </div></div>
 
   <!-- Split screens: teach + question. One centred column at every width (Ollie lives in
        the bottom-left dock, not beside the content). Head, then side, then action;
@@ -903,8 +880,14 @@ body{min-height:100svh;min-height:var(--vvh,100svh)}
   }
 
   function loading(){
+    // Same markup as the one in the page, so the swap from the pre-script loader to
+    // this one is invisible rather than a flicker between two different spinners.
     var card = singleCard();
-    card.appendChild(h('<div class="text-center py-10 text-app-muted font-semibold">Loading your session…</div>'));
+    card.classList.add('boot-loader');
+    card.setAttribute('role', 'status');
+    card.setAttribute('aria-live', 'polite');
+    card.appendChild(h('<div class="boot-loader__dots" aria-hidden="true"><span></span><span></span><span></span></div>'));
+    card.appendChild(h('<p class="boot-loader__text">Getting today\u2019s maths ready\u2026</p>'));
   }
 
   function error(msg){
@@ -925,7 +908,7 @@ body{min-height:100svh;min-height:var(--vvh,100svh)}
     card.appendChild(h('<p class="text-app-muted text-[14px] max-w-[34ch] mx-auto text-center">'+
       'Ask a grown-up to enter the access key for this device. It only needs doing once.</p>'));
     var inp = h('<input type="password" inputmode="text" autocomplete="off" spellcheck="false" '+
-      'class="w-full h-12 px-4 rounded-2xl border border-app-line text-[16px]" placeholder="Access key">');
+      'class="w-full h-12 px-4 rounded-2xl border border-app-border text-[16px]" placeholder="Access key">');
     var msg = h('<div class="text-app-peachText text-[13px] text-center" hidden></div>');
     var go = h('<button type="button" class="'+BTN_PRIMARY+' w-full">Unlock</button>');
     function submit(){

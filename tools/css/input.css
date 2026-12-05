@@ -1,0 +1,6 @@
+/* The three Tailwind layers. `base` is Preflight, the reset the page has always
+   had — the CDN build included it, so dropping it would change every heading,
+   list and form control on the page. */
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
