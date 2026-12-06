@@ -405,9 +405,13 @@ retest session, refuses to save a mismatch on.
 how deep, is the `teacher` agent's pedagogical call — not something a time
 budget caps. So on a lesson the number bounds the practice half only, and
 `save-session.js` warns rather than blocks when it drifts. The count is the
-grader's call, grown gradually (+2-4 at a time) as `sessionHistory.minutesTaken` shows the child
-finishing comfortably inside budget with strong scores, and held or shrunk by
-a struggling trend or the Avoidance rule below regardless of budget. Full
+`grader`'s judgement, read from `sessionHistory.minutesTaken` against the
+budget, and grown gradually as the child shows they can sit more — the point
+is a child who gets through more in the same time, not just a child who knows
+the topic. **Volume and difficulty are separate axes**: `difficultyTier`
+moves on the clean score, `questionCount` moves on the time taken, and a
+reveal holds the tier without freezing the count. A struggling trend or the
+Avoidance rule below holds or shrinks it regardless of budget. Full
 reasoning in `.claude/agents/grader.md` "Session size". Placement is always
 exactly 10 questions, exempt from this entirely — its verdict bands are
 absolute scores out of 10, below.

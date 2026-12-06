@@ -275,17 +275,42 @@ Four rules:
    should actually go, because that is where stamina is built.
 3. **Grow it deliberately, in small steps — this is the point.** The goal is
    a child who can sit a longer stretch of questions over time, the way exams
-   demand. If recent sessions in `sessionHistory` finished comfortably inside
-   budget (once `minutesTaken` is present — early sessions may not have it
-   yet) with strong scores and low hint use, raise the count a little next
-   time: **+2 to +4, never a jump.** A slow or struggling trend holds the
-   count, or drops it — it does not grow on schedule just because a session
-   happened.
-4. **Fast and correct is a mastery signal, not spare capacity.** A child
-   finishing well under budget with a strong, clean score is telling you the
-   topic is nearly done — that argues for moving toward `check` sooner, not
-   for padding this session with more of the same. Don't mistake a short
-   finish time for "room to add more questions."
+   demand. Two things are being built at once: they learn the topic, AND they
+   get used to working through more of it in the same sitting. If recent
+   sessions in `sessionHistory` finished comfortably inside budget (once
+   `minutesTaken` is present — early sessions may not have it yet) with
+   strong scores and low hint use, raise the count. How much is your call;
+   small steps, never a jump. A slow or struggling trend holds the count, or
+   drops it — it does not grow on schedule just because a session happened.
+4. **Volume and difficulty are two axes, with two different signals. Do not
+   gate one on the other.**
+
+   | | moved by | NOT moved by |
+   |---|---|---|
+   | `difficultyTier` | clean score, hints, reveals | how long it took |
+   | `questionCount` | time taken against `sessionMinutes`, completion, engagement | a reveal on one hard question |
+
+   A reveal says the child has not mastered something. It says nothing about
+   whether they can sit more questions, so it holds the **tier**, not the
+   count. A session that finishes in a third of its budget has room in it
+   whatever the clean score was — if the topic is not ready for a harder
+   tier, that is the moment to add questions rather than to change nothing.
+
+   A rise in tier **holds** the count, it does not cut it. Harder questions
+   take longer on their own, so the time budget absorbs the extra load
+   without your help; cutting the count as well takes away ground the child
+   had already earned.
+
+   The one case for a short finish meaning "leave it alone": the topic is
+   genuinely ready to close. A strong, clean, fast session argues for moving
+   toward `check` — don't pad a topic that should be ending.
+
+   **This is your judgement, not a formula.** Nothing here computes the
+   number for you, and no script will second-guess it. You have the whole
+   history: how long each session took, how many questions, at what tier,
+   with what score. `minutesTaken / total` gives you the minutes per question
+   at the current difficulty, which is the honest way to tell what will
+   actually fit in the remaining budget next time. Read it and decide.
 
 **The Avoidance rule always wins.** If blanks are clustering on later
 questions or recent sessions show fatigue (`CLAUDE.md` "Avoidance"), shrink to
