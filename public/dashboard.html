@@ -191,11 +191,22 @@ td.date{font-weight:800}
 .qitem .mono{font-family:ui-monospace,Menlo,Consolas,monospace;font-weight:800}
 .qitem .bad{color:var(--amber-text)}
 .qlist h4.qh,.peek h4.qh{margin-top:14px}
-.peek{margin-top:12px}
-.peek>summary{cursor:pointer;font-weight:800;font-size:14px;color:var(--blue-text);list-style:none}
-.peek>summary::-webkit-details-marker{display:none}
-.peek>summary::after{content:' ›'}
-.peek[open]>summary::after{content:' ⌄'}
+.peek-btn{margin-top:14px}
+.qpop{width:min(560px,calc(100vw - 32px));max-height:min(760px,calc(100vh - 64px));padding:0;border:0;
+  border-radius:20px;background:var(--surface);color:var(--ink);box-shadow:0 24px 60px rgba(0,0,0,.22);
+  overflow:hidden;display:flex;flex-direction:column}
+.qpop:not([open]){display:none}
+.qpop::backdrop{background:rgba(32,28,24,.45)}
+.qpop-head{display:flex;align-items:flex-start;gap:12px;padding:20px 22px 14px;border-bottom:1px solid var(--line)}
+.qpop-head>div{flex:1;min-width:0}
+.qpop-head b{display:block;font-size:17px}
+.qpop-head span{display:block;font-size:13.5px;color:var(--ink2);margin-top:2px}
+.qpop-x{flex:none;border:0;background:var(--chip);color:var(--ink2);width:30px;height:30px;border-radius:50%;
+  font-size:14px;cursor:pointer;line-height:1}
+.qpop-x:hover{background:var(--line)}
+.qpop-body{overflow:auto;padding:4px 22px 18px}
+.qpop-body h4.qh{margin-top:16px}
+.qpop-foot{padding:14px 22px;border-top:1px solid var(--line);text-align:right}
 .srow .d{font-weight:800;font-size:14px}
 .srow .t b{font-size:15px}.srow .t p{font-size:13.5px;color:var(--ink2)}
 .srow .r{font-weight:800;font-size:14px;white-space:nowrap}
@@ -470,10 +481,17 @@ function nextLine(t){
 /* ── charts ────────────────────────────────────────────────────────── */
 function lineChart(sessions, opts){
   opts = opts || {};
-  var W = 640, H = opts.h || 300, L = 52, R = 28, T = 40, B = opts.small ? 62 : 76, n = sessions.length;
+  var W = 640, H = opts.h || 300, L = 52, R = 28, T = 40, B = opts.small ? 56 : 78, n = sessions.length;
   var base = H - B, ph = base - T;
   function y(p){ return base - p / 100 * ph; }
   function x(i){ return L + (W - L - R) * (i + .5) / n; }
+  // This chart lives in a half-width card, so each point gets about 90px.
+  // Anything wider than its slot lands on its neighbour's label — which is
+  // exactly what a full topic name under every point used to do.
+  var slot = (W - L - R) / n;
+  function fit(t, size, slots){
+    return clip(String(t || ''), Math.max(4, Math.floor((slot * (slots || 1) - 8) / (size * 0.54))));
+  }
   var out = '<svg viewBox="0 0 ' + W + ' ' + H + '" role="img" aria-label="Right first time, session by session">';
   [0, 50, 100].forEach(function(p){
     out += '<line x1="' + L + '" x2="' + (W - R) + '" y1="' + y(p) + '" y2="' + y(p) + '" stroke="#E8DFD0"/>' +
@@ -488,12 +506,24 @@ function lineChart(sessions, opts){
     var col = p.p >= 80 ? '#3E6B55' : p.p >= 50 ? '#3B6FD8' : '#B85F1F', s = p.s, st = s._stat;
     out += '<circle cx="' + p.x + '" cy="' + p.y + '" r="6.5" fill="' + col + '"><title>' + st.clean + ' of ' + st.total + ' right first time</title></circle>' +
       '<text x="' + p.x + '" y="' + (p.y - 14) + '" text-anchor="middle" font-size="15" font-weight="800" fill="#2B2722">' + p.p + '%</text>' +
-      '<text x="' + p.x + '" y="' + (base + 24) + '" text-anchor="middle" font-size="13" font-weight="800" fill="#2B2722">' + dShort(s._when) + '</text>';
-    var l2 = opts.small ? (KIND[s.kind] || '') : (clip(s.topicName || '', 20) + ', ' + (KIND_LC[s.kind] || ''));
-    out += '<text x="' + p.x + '" y="' + (base + 40) + '" text-anchor="middle" font-size="11.5" fill="#4F473E">' + esc(l2) + '</text>' +
-      '<text x="' + p.x + '" y="' + (base + 56) + '" text-anchor="middle" font-size="11.5" font-weight="700" fill="' + (st.shown ? '#8A4513' : '#4F473E') + '">' +
-      (st.shown ? 'Ollie showed ' + ob() + ' ' + st.shown : 'No help needed') + '</text>';
+      '<text x="' + p.x + '" y="' + (base + 25) + '" text-anchor="middle" font-size="14" font-weight="800" fill="#2B2722">' + dShort(s._when) + '</text>' +
+      '<text x="' + p.x + '" y="' + (base + 43) + '" text-anchor="middle" font-size="12.5" fill="#4F473E">' + esc(fit(KIND_LC[s.kind] || '', 12.5)) + '</text>';
   });
+  // The topic, once per run of sessions on it, centred under the whole run —
+  // it has the room a single point never had. Whether Ollie had to show an
+  // answer is deliberately not here: the table underneath says it in words.
+  if(!opts.small){
+    var runs = [];
+    sessions.forEach(function(s, i){
+      var r = runs[runs.length - 1], key = s.topicId || s.topicName || '';
+      if(r && r.key === key) r.end = i; else runs.push({ key:key, name:s.topicName || '', start:i, end:i });
+    });
+    runs.forEach(function(r){
+      var span = r.end - r.start + 1, cx = (x(r.start) + x(r.end)) / 2;
+      out += '<text x="' + cx + '" y="' + (base + 63) + '" text-anchor="middle" font-size="12.5" font-weight="700" fill="#4F473E">' +
+        esc(fit(r.name, 12.5, span)) + '</text>';
+    });
+  }
   return out + '</svg>';
 }
 
@@ -699,8 +729,14 @@ function nextCard(t){
     body += '<div class="qitem"><span class="ask">' + esc((r.q && r.q.ask) || r.id) + '</span>' +
       '<span class="det">answer <span class="mono">' + esc(r.q && r.q.answer != null ? String(r.q.answer) : '—') + '</span></span></div>';
   });
-  return head + '<details class="peek"><summary>Show me the ' + plural(rows.length, 'question') +
-    ' and the answers</summary><div class="qlist" style="padding-left:0">' + body + '</div></details></section>';
+  return head + '<button class="btn ghost sm peek-btn" data-act="peek" data-id="' + esc(t.id) + '">Show me the ' +
+    plural(rows.length, 'question') + ' and the answers</button></section>' +
+    '<dialog class="qpop" id="qpop-' + esc(t.id) + '"><form method="dialog" class="qpop-head">' +
+      '<div><b>' + esc(KIND[p.kind] || 'Session') + ' waiting for ' + esc(first()) + '</b>' +
+      '<span>' + esc(t.name) + ' · ' + plural(rows.length, 'question') + '</span></div>' +
+      '<button class="qpop-x" aria-label="Close">✕</button></form>' +
+    '<div class="qpop-body">' + body + '</div>' +
+    '<form method="dialog" class="qpop-foot"><button class="btn ghost sm">Close</button></form></dialog>';
 }
 function viewTopic(id){
   var t = D.byId[id]; if(!t) return '<div class="err"><h1>Topic not found</h1><p class="muted" style="margin:10px 0 16px">It may have been removed from the curriculum.</p><a class="link" href="#/topics">All topics</a></div>';
@@ -761,6 +797,9 @@ function queueInsertAt(id){
   q.splice(at, 0, id); return q;
 }
 function act(kind, id, btn){
+  // Opening the question list changes nothing, so it never disables its button
+  // or touches the server — it leaves before any of that.
+  if(kind === 'peek'){ var d = document.getElementById('qpop-' + id); if(d) d.showModal(); return; }
   var t = D.byId[id]; if(!t) return;
   function fail(e){ if(btn) btn.disabled = false; toast(e.message, true); }
   if(btn) btn.disabled = true;
@@ -801,6 +840,11 @@ function wire(){
     send('/api/children/' + CHILD_ID, 'PATCH', { settings:{ sessionMinutes:v } }).then(function(){ toast('Saved. It applies to the next session ' + su() + ' ' + V('gets','get') + '.'); })
       .catch(function(e){ D.child.settings.sessionMinutes = was; m.querySelectorAll('[data-min]').forEach(function(x){ x.setAttribute('aria-pressed', +x.dataset.min === was); }); toast(e.message, true); });
   }); });
+  m.querySelectorAll('.qpop').forEach(function(d){
+    // A click that lands on the <dialog> itself is a click on the backdrop:
+    // the panel inside it swallows its own.
+    d.addEventListener('click', function(e){ if(e.target === d) d.close(); });
+  });
   m.querySelectorAll('.opt input').forEach(function(i){ i.addEventListener('change', function(){
     m.querySelectorAll('.opt').forEach(function(o){ o.classList.toggle('sel', o.querySelector('input').checked); }); }); });
 }
