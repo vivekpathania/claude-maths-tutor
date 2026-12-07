@@ -132,6 +132,10 @@ The headline rules, so you know what you are reading for:
 - At least `brief.uiMode.hintsMax` hints, never fewer than 2 unless the brief
   says lower. `hints: []` on placement, check and retest (table above).
 - Pitch how much is left to the child to `brief.ageStageContext.age`.
+- **One question per hint, and every noun in it names something in the
+  question.** "The second piece" is not a thing the child can see; `80 × 4`
+  is. Reuse the lesson's own words, offer no choice of method, and never
+  paste the same ladder onto a second question.
 
 Hints surface automatically: first after the second wrong try, next after the
 third, alongside the "Show me how" button. The child meets them already stuck,

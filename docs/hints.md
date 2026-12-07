@@ -89,6 +89,73 @@ The third hint is a complete method. Nowhere does it say 26.
   brief explicitly sets `hintsMax` lower. `hints: []` on placement, check and
   retest — see the table in `author.md`.
 
+## The words, not just the rungs
+
+The ladder shape above is the easy half. Every hint in the first three practice
+sessions on mental multiplication had the shape right — rung 1 asked, rung 2
+gave the method, none gave the answer away — and the child mostly stopped
+opening them, because the English did not survive contact with a ten-year-old.
+These are the real lines and why they failed.
+
+| Shipped | Why it fails |
+|---|---|
+| "Multiply each piece by 4, then add in two steps: the tens of the second piece, then the ones." | **A referent the child cannot see.** "The second piece" is a thing in your head, not on his screen. He has to reconstruct your sentence before he can use it. |
+| "Which two easy pieces make 85?" | **Invented vocabulary.** The lesson said tens and ones. "Easy pieces" is a new name for a thing he already had a name for, introduced at the moment he is stuck. |
+| "How many steps does this need? What do you find first, and what do you do with it next?" | **Three questions, so he answers none** — and all three restate the question. A hint that asks "what should you do?" has pointed at nothing. |
+| "Which trick do you fancy: split 59, or double and double again?" | **A menu for someone who is stuck.** Choosing is work. Give one route; he can find the other himself when he is not stuck. |
+| the same rung-1/rung-2 pair on five questions in one session | **He stops reading.** The third identical hint teaches him that hints are wallpaper, and then the ladder is gone for the rest of the session. |
+
+So, on top of the rules above:
+
+- **Every noun in a hint points at something in the question.** Write `80 × 4`,
+  not "the first piece". If you cannot name it with the numbers on screen,
+  the hint is one step too abstract.
+- **One question per hint. One.** A comma followed by a second question mark
+  means delete one of them.
+- **Reuse the lesson's words.** Whatever the `teach` cycles called it — tens and
+  ones, double and double again — is the phrase the hint uses. A synonym is a
+  second thing to learn.
+- **A hint that could be pasted onto any question on the page is not a hint.**
+  "Pick a trick, then add the pieces" says nothing about these numbers. Write
+  the ladder for *this* question, even where the method repeats; vary at least
+  the numbers you name.
+- **Never offer a choice.** One method per rung.
+- **Read rung 1 aloud as the child.** If the honest answer is "I don't know
+  what you're asking me", it is not rung 1 — it is the question again.
+
+```jsonc
+// 85 × 4, answer "340"
+
+// SHIPPED — right shape, unusable words
+"hints": [
+  "Which two easy pieces make 85, and what are each of them times 4?",
+  "Multiply each piece by 4, then add in two steps: the tens of the second piece, then the ones."
+]
+
+// RIGHT — one question, numbers he can see, the lesson's own words
+"hints": [
+  "80 × 4 you can do in your head. What's left over from the 85?",
+  "Do 80 × 4, then 5 × 4, then add those two answers together."
+]
+```
+
+```jsonc
+// "A ribbon is 348 cm long. It is cut into 4 equal pieces. Then 19 cm is cut
+//  off one piece. How long is that piece now?", answer "68"
+
+// SHIPPED — two questions, both of them the question restated
+"hints": [
+  "How long is each piece before the 19 cm is cut off? How could you find it?",
+  "Halve 348, then halve again to get one piece. Then take 19 away from it."
+]
+
+// RIGHT — rung 1 points at the step he skipped, and asks one thing
+"hints": [
+  "The ribbon gets cut into 4 before anything else happens. How long is one piece?",
+  "Halve 348, then halve again — that's one piece. Then take the 19 cm off it."
+]
+```
+
 ## Pitch the rung to the age
 
 The ladder shape is fixed; how much is left to the child is not. Read
