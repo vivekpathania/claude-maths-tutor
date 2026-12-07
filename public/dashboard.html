@@ -172,6 +172,30 @@ td.date{font-weight:800}
 .side-actions{display:flex;flex-direction:column;gap:10px;align-items:flex-start;margin-top:14px}
 .srow{padding:12px 0;border-top:1px solid var(--line);display:grid;grid-template-columns:70px 1fr auto;gap:12px;align-items:start}
 .srow:first-of-type{border-top:0}
+/* An expandable session row. The border moves to the <details> so each row
+   still has one line above it — .srow:first-of-type would otherwise match
+   inside every wrapper and drop them all. */
+.sx{border-top:1px solid var(--line)}
+.sx:first-of-type{border-top:0}
+.sx>summary{list-style:none;cursor:pointer}
+.sx>summary::-webkit-details-marker{display:none}
+.sx>summary .srow{border-top:0}
+.sx>summary .t b::after{content:' ›';color:var(--ink2);font-weight:800}
+.sx[open]>summary .t b::after{content:' ⌄'}
+.qlist{padding:0 0 14px 70px}
+@media(max-width:700px){.qlist{padding-left:0}}
+.qlist h4{font-size:13px;font-weight:800;color:var(--ink2);margin:10px 0 6px}
+.qitem{padding:7px 0;border-top:1px solid var(--line);font-size:14px}
+.qitem .ask{font-weight:700}
+.qitem .det{display:block;font-size:13px;color:var(--ink2);margin-top:2px}
+.qitem .mono{font-family:ui-monospace,Menlo,Consolas,monospace;font-weight:800}
+.qitem .bad{color:var(--amber-text)}
+.qlist h4.qh,.peek h4.qh{margin-top:14px}
+.peek{margin-top:12px}
+.peek>summary{cursor:pointer;font-weight:800;font-size:14px;color:var(--blue-text);list-style:none}
+.peek>summary::-webkit-details-marker{display:none}
+.peek>summary::after{content:' ›'}
+.peek[open]>summary::after{content:' ⌄'}
 .srow .d{font-weight:800;font-size:14px}
 .srow .t b{font-size:15px}.srow .t p{font-size:13.5px;color:var(--ink2)}
 .srow .r{font-weight:800;font-size:14px;white-space:nowrap}
@@ -347,6 +371,67 @@ function sessionStat(s, h){
     (function(){ var seen = {}; (s.attempts || []).forEach(function(a){ if(a.revealed) seen[a.questionId] = 1; }); return Object.keys(seen).length; })();
   var min = h && h.minutesTaken != null ? h.minutesTaken : (s.summary && s.summary.msTaken ? s.summary.msTaken / 6e4 : null);
   return { clean:clean, total:total, shown:shown, minutes:min };
+}
+/* A parent-readable name for a slip code. The taxonomy in CLAUDE.md is open —
+   topics add their own codes — so an unknown one is just tidied up, not hidden. */
+var SLIP_LABEL = {
+  shift_wrong_way:'moved the digits the wrong way', no_shift:'the digits did not move at all',
+  over_shift:'moved too many places', under_shift:'moved too few places',
+  missed_remainder:'did not state the remainder', stopped_early:'stopped after the first step',
+  calc_slip:'an arithmetic slip', misread:'misread the question', wrong_column:'used the wrong column',
+  face_value:'read the digit, not what it is worth'
+};
+/* The mechanical error types are already spelled out in the row's own wording
+   ("Ollie showed him the answer"), so repeating the code adds nothing. */
+var SLIP_SILENT = { 'needed-showing':1, 'needed-exit':1, blank:1, avoidance:1 };
+function slipText(code){
+  if(!code || SLIP_SILENT[code]) return '';
+  return SLIP_LABEL[code] || String(code).replace(/[_-]/g, ' ');
+}
+
+/* What actually happened to each question, from EVERY attempt rather than the
+   final one — a clue taken or an answer shown early still counts even if a
+   later retry got the mark. This is the "Could not do" list the classic
+   dashboard had and this one lost. */
+function breakdown(s){
+  var qmap = SessionShape.questionMap(s), last = {}, all = {}, guided = {};
+  // A guided question sits inside the teaching and is left out of the score,
+  // so counting one here would contradict the figure next to it.
+  SessionShape.orderedQuestions(s).forEach(function(r){ if(r.guided) guided[r.id] = 1; });
+  (s.attempts || []).forEach(function(a){
+    last[a.questionId] = a;
+    (all[a.questionId] = all[a.questionId] || []).push(a);
+  });
+  var wrong = [], nudged = [], cleanN = 0;
+  Object.keys(last).forEach(function(id){
+    var fin = last[id], tries = all[id], q = qmap[id] || {};
+    var shown = tries.some(function(a){ return a.revealed; });
+    var quit  = tries.some(function(a){ return a.exhausted; });
+    var hints = tries.reduce(function(m, a){ return Math.max(m, a.hintsUsed || 0); }, 0);
+    var misses = tries.filter(function(a){ return !a.correct && !a.revealed && !a.exhausted; }).length;
+    var row = { ask:q.ask || id, answer:q.answer, given:fin.given, slip:fin.slipCode, guided:!!guided[id] };
+    if(!fin.correct){
+      row.how = shown ? 'Ollie showed ' + ob() + ' the answer'
+              : quit  ? 'moved on without an answer'
+              : 'answered';
+      row.showGiven = !shown && !quit;
+      wrong.push(row);
+    } else if(shown || quit || hints || misses){
+      row.how = shown ? 'needed the answer shown, then got it on a retry'
+              : quit  ? 'moved on, then got it on a retry'
+              : hints ? 'got it with ' + plural(hints, 'clue')
+              : 'got it after ' + plural(misses, 'wrong go', 'wrong goes');
+      nudged.push(row);
+    } else if(!guided[id]) cleanN++;
+  });
+  return { wrong:wrong, nudged:nudged, clean:cleanN };
+}
+function qitem(r){
+  var a = r.answer != null ? '<span class="mono">' + esc(String(r.answer)) + '</span>' : '—';
+  return '<div class="qitem"><span class="ask">' + esc(r.ask) + '</span><span class="det">' +
+    esc(r.how) + (r.showGiven ? ' <span class="mono bad">' + esc(r.given != null ? String(r.given) : '(blank)') + '</span>' : '') +
+    ' · right answer ' + a + (slipText(r.slip) ? ' · ' + esc(slipText(r.slip)) : '') +
+    (r.guided ? ' · while Ollie was teaching' : '') + '</span></div>';
 }
 function clip(t, n){ return t.length > n ? t.slice(0, n - 1).trim() + '…' : t; }
 function pctOf(st){ return st.total ? Math.round(st.clean / st.total * 100) : 0; }
@@ -575,12 +660,47 @@ function minutesSeg(){
 function sessionRows(t){
   var rows = t.sessions.filter(function(s){ return s.status !== 'pending'; }).sort(function(a, b){ return (asDate(a.finishedAt || a.createdAt) || 0) - (asDate(b.finishedAt || b.createdAt) || 0); }).map(function(s){
     var when = s._when || asDate(s.createdAt), st = s._stat;
-    return '<div class="srow"><span class="d">' + (when ? dShort(when) : '') + '</span><div class="t"><b>' + (KIND[s.kind] || '') + '</b><p>' + esc(st ? happened(s) : 'Waiting to be graded.') + '</p></div>' +
+    var row = '<div class="srow"><span class="d">' + (when ? dShort(when) : '') + '</span><div class="t"><b>' + (KIND[s.kind] || '') + '</b><p>' + esc(st ? happened(s) : 'Waiting to be graded.') + '</p></div>' +
       '<span class="r ' + (st ? (st.clean === st.total ? 'good' : 'warn') : 'wait') + '">' + (st ? st.clean + ' out of ' + st.total : 'Waiting') + '</span></div>';
+    // Only a graded session with something to show opens: a clean one has no
+    // list to give, and an ungraded one has no marks yet.
+    var b = st ? breakdown(s) : null;
+    if(!b || (!b.wrong.length && !b.nudged.length)) return '<div class="sx">' + row + '</div>';
+    return '<details class="sx"><summary>' + row + '</summary><div class="qlist">' +
+      (b.wrong.length ? '<h4>Could not do</h4>' + b.wrong.map(qitem).join('') : '') +
+      (b.nudged.length ? '<h4>Got there, but needed a nudge</h4>' + b.nudged.map(qitem).join('') : '') +
+      (b.clean ? '<h4>' + plural(b.clean, 'question') + ' right first time, no clues</h4>' : '') +
+      '</div></details>';
   });
-  if(t.pending) rows.push('<div class="srow"><span class="d">Waiting</span><div class="t"><b>' + (KIND[t.pending.kind] || '') + '</b><p>' +
-    (t.pending.kind === 'lesson' ? 'A lesson is' : plural(questionCount(t.pending), 'question') + (questionCount(t.pending) === 1 ? ' is' : ' are')) + ' ready for ' + ob() + '.</p></div><span class="r wait">Not done yet</span></div>');
+  if(t.pending) rows.push('<div class="sx"><div class="srow"><span class="d">Waiting</span><div class="t"><b>' + (KIND[t.pending.kind] || '') + '</b><p>' +
+    (t.pending.kind === 'lesson' ? 'A lesson is' : plural(questionCount(t.pending), 'question') + (questionCount(t.pending) === 1 ? ' is' : ' are')) + ' ready for ' + ob() + '.</p></div><span class="r wait">Not done yet</span></div></div>');
   return rows.join('');
+}
+/* What is sitting on the child's iPad right now, questions and answers.
+   Nobody but the child could see a queued session before this, so a parent
+   had no way to know what was coming or to judge whether it looked right.
+   It is collapsed by default — the answers are in here, and a parent reading
+   over a shoulder should not open it by accident. */
+var SECTION = { warmup:'Warm-up', guided:'With Ollie, while she teaches', practice:'Practice' };
+function nextCard(t){
+  var p = t.pending; if(!p) return '';
+  var rows = SessionShape.orderedQuestions(p), teach = SessionShape.normalizeTeach(p);
+  var head = '<section class="card"><div class="row" style="align-items:baseline;gap:10px"><h2 style="flex:1">What is waiting for ' + esc(first()) + '</h2>' +
+    '<span class="pill getting">' + esc(KIND[p.kind] || 'Session') + '</span></div>' +
+    '<p class="muted" style="font-size:15px">' + esc(p.blurb || p.goal || '') + '</p>';
+  if(!rows.length) return head + '<p class="muted">Nothing to show for this one.</p></section>';
+  var body = '';
+  if(teach) body += '<h4 class="qh">Ollie teaches, in this order</h4>' +
+    teach.cycles.map(function(c, i){ return '<div class="qitem"><span class="ask">' + (i + 1) + '. ' +
+      esc(c.conceptName || c.concept || 'Part ' + (i + 1)) + '</span></div>'; }).join('');
+  var sec = null;
+  rows.forEach(function(r){
+    if(r.section !== sec){ sec = r.section; body += '<h4 class="qh">' + esc(SECTION[sec] || sec) + '</h4>'; }
+    body += '<div class="qitem"><span class="ask">' + esc((r.q && r.q.ask) || r.id) + '</span>' +
+      '<span class="det">answer <span class="mono">' + esc(r.q && r.q.answer != null ? String(r.q.answer) : '—') + '</span></span></div>';
+  });
+  return head + '<details class="peek"><summary>Show me the ' + plural(rows.length, 'question') +
+    ' and the answers</summary><div class="qlist" style="padding-left:0">' + body + '</div></details></section>';
 }
 function viewTopic(id){
   var t = D.byId[id]; if(!t) return '<div class="err"><h1>Topic not found</h1><p class="muted" style="margin:10px 0 16px">It may have been removed from the curriculum.</p><a class="link" href="#/topics">All topics</a></div>';
@@ -592,7 +712,7 @@ function viewStarted(t){
   function stateBox(k, h, sub){ return '<div class="state' + (cur === k ? ' cur ' + k : '') + '"><b>' + h + '</b><span>' + sub + '</span></div>'; }
   var html = '<a class="back" href="#/topics">‹ All topics</a><p class="eyebrow">' + esc(t.strand + (t.groupName ? ', ' + t.groupName.toLowerCase() : '')) + '</p>' +
     '<div class="page-head" style="margin-top:2px"><div><h1>' + esc(t.name) + '</h1><p class="sub">' + esc(t.description) + '</p></div>' + (ready ? '<span class="pill getting">' + esc(ready) + '</span>' : '') + '</div>';
-  html += '<div class="split"><div class="stack">' +
+  html += '<div class="split"><div class="stack">' + nextCard(t) +
     '<section class="card"><h2>Where ' + first() + ' is</h2><div class="states">' +
       stateBox('reteach', 'Needs re-teaching', 'Struggling, needs another lesson') + stateBox('getting', 'Getting there', 'Can do it, not reliably yet') +
       stateBox('mastered', 'Mastered', 'Can do it on ' + po() + ' own, at 80% or more in a check-up') + '</div>' +
@@ -612,7 +732,7 @@ function viewNew(t){
   var chain = chainIds(t.id).map(function(i){ return D.byId[i]; }).filter(function(p){ return p && p.state !== 'mastered'; });
   var html = '<a class="back" href="#/topics">‹ All topics</a><p class="eyebrow">' + esc(t.strand + (t.groupName ? ', ' + t.groupName.toLowerCase() : '')) + '</p>' +
     '<div class="page-head" style="margin-top:2px"><div><h1>' + esc(t.name) + '</h1><p class="sub">' + esc(t.description) + '</p></div>' + pillFor(t) + '</div>';
-  html += '<div class="split"><div class="stack">';
+  html += '<div class="split"><div class="stack">' + nextCard(t);
   if(chain.length){
     var best = chain[0];
     html += '<section class="card" style="border-color:#F0D3B4"><h2>Before ' + first() + ' starts</h2><p class="muted">This topic builds on ' + chain.length + (chain.length === 1 ? ' other' : ' others') + ' ' + su() + ' ' + V('hasn’t','haven’t') + ' finished yet.</p>' +
