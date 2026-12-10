@@ -533,6 +533,7 @@ first topic with no `mastered` verdict in `topicStatus` is the next one.
 | `schoolCovered: false`, `verdict: unassessed` | `phase: "lesson"` |
 | `verdict: weak` or `partial`, no lesson yet | `phase: "lesson"` |
 | `verdict: weak` or `partial`, already taught | `phase: "practice"` (level per trend) |
+| one sub-skill failing across sessions (same `dominantErrors`, reveals, flat clean) | `phase: "lesson"` scoped to **that step**, then practice on it at the level they were on |
 | practice trend strong | `phase: "check"` |
 | `verdict: known` | `phase: "retest"` when it next comes up in rotation |
 | `verdict: mastered` | move to the next topic in queue |
