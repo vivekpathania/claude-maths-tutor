@@ -15,6 +15,7 @@
 const fs = require('fs');
 const path = require('path');
 const { getDoc, setDoc, listSessions, assertReachable, close } = require('./db');
+const { revisitCoverage } = require('./problems.js');
 
 function fail(msg) {
   console.error('✗ ' + msg);
@@ -32,11 +33,14 @@ const { spawnSync } = require('child_process');
 // How the session's questions break down, for the messages below.
 function breakdown(s) {
   const rows = orderedQuestions(s);
-  const n = (sec) => rows.filter((r) => r.section === sec).length;
+  // revisits sit in the warm-up but are not budgeted, so they are counted apart
+  const n = (sec) => rows.filter((r) => r.section === sec && !r.revisit).length;
+  const nRevisit = rows.filter((r) => r.revisit).length;
   const parts = [];
   if (n('warmup')) parts.push(`${n('warmup')} warm-up`);
   if (n('guided')) parts.push(`${n('guided')} guided`);
   parts.push(`${n('practice')} practice`);
+  if (nRevisit) parts.push(`${nRevisit} revisit (unbudgeted)`);
   return parts.join(' + ');
 }
 
@@ -132,6 +136,24 @@ async function main() {
              '  Fix the session, or pass --force if this is deliberate.');
       }
     }
+
+    // Every check the brief scheduled must be in the session. Blocking, not a
+    // warning: the topic-level retention this replaces was a line in a prompt,
+    // and in months of sessions it never once reached the child.
+    const { missing } = revisitCoverage(s, brief && brief.topicId === s.topicId ? brief : null, null);
+    if (missing.length && !force)
+      fail(`The brief scheduled a check on ${missing.map((m) => `"${m}"`).join(', ')}, but no warm-up ` +
+           `carries it.\n  Add one ordinary-looking warm-up per due problem with q.revisit set to its id ` +
+           `(author.md "Checking back"), or pass --force to skip the check deliberately.`);
+  }
+
+  // A revisit naming a problem nobody recorded would be graded and then filed
+  // nowhere. Not --force-able: that is silent data loss, not a judgement call.
+  if (orderedQuestions(s).some((r) => r.revisit)) {
+    const { unknown } = revisitCoverage(s, null, await getDoc(`problems/${s.childId}`));
+    if (unknown.length)
+      fail(`Revisit question(s) name ${unknown.map((u) => `"${u}"`).join(', ')}, which is not a recorded problem ` +
+           `for ${s.childId}.\n  Its result would be recorded nowhere. Use an id from brief.revisits.`);
   }
 
   const common = {

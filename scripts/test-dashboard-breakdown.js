@@ -41,7 +41,7 @@ vm.createContext(ctx);
 vm.runInContext(src, ctx);
 // The page sets this from the API; the pronoun helpers read it.
 vm.runInContext('D = { child: { name: "Sam", pronouns: { subject:"he", object:"him", possessive:"his", plural:false } } };', ctx);
-const { breakdown, slipText, qitem } = ctx;
+const { breakdown, slipText, qitem, viewProblems, problemStrip, isoDate, nextCheckText } = ctx;
 
 let pass = 0, fails = 0;
 function t(name, fn) {
@@ -102,6 +102,67 @@ t('a topic-specific slip code is still readable to a parent', () => {
 t('a clean session gives an empty list, so no row opens on nothing', () => {
   const b = breakdown(lesson([ok('w1'), ok('g1'), ok('p1'), ok('p2')]));
   truthy(!b.wrong.length && !b.nudged.length, 'a clean session has nothing to expand');
+});
+
+/* ── problems: a check belongs to its problem, never to the host topic ──── */
+
+t('a revisit warm-up is never listed under this topic, wrong or right', () => {
+  const s = {
+    kind: 'practice',
+    warmup: { items: [{ id: 'w1', ask: '1/2 of 8', answer: '4' },
+                      { id: 'w2', ask: '738 ÷ 2', answer: '369', revisit: 'halve-with-carry' }] },
+    practice: [{ id: 'p1', ask: '1/3 of 9', answer: '3' }],
+    attempts: [ok('w1'), { questionId: 'w2', given: '319', correct: false }, { questionId: 'w2', given: '319', revealed: true }, ok('p1')],
+  };
+  const b = breakdown(s);
+  truthy(!b.wrong.concat(b.nudged).some((r) => r.ask === '738 ÷ 2'), 'the halving check was filed under fractions');
+  truthy(b.clean === 2, 'clean count includes the check: ' + b.clean);
+});
+
+const PROB = {
+  id: 'halve-with-carry', name: 'Halving when a digit is odd', status: 'taught',
+  topicName: 'Mental multiplication', firstSeen: '10/12/2026', analysis: 'He throws the odd one away.',
+  evidence: [{ ask: '592 ÷ 4', given: ['123'], expected: '148', revealed: true, date: '10/12/2026' }],
+  taught: [{ sessionId: 'day12', date: '13/12/2026', outcome: 'landed' }],
+  revisits: [{ ask: '738 ÷ 2', given: ['319'], expected: '369', result: 'wrong', date: '16/12/2026' }],
+  nextCheck: '2026-12-19',
+};
+const withProblems = (items) => vm.runInContext(
+  'D.problems = ' + JSON.stringify(items) + '; D.problemsById = {};', ctx);
+
+t('the problems page shows the analysis, what he wrote, the lesson and every check', () => {
+  withProblems([PROB]);
+  const h = viewProblems();
+  for (const want of ['Halving when a digit is odd', 'He throws the odd one away.', '592 ÷ 4', '>123<', '>148<',
+                      'Ollie showed him the answer', 'it landed first time', 'Checked since', '738 ÷ 2', '>319<'])
+    truthy(h.includes(want), 'missing: ' + want);
+});
+
+t('slipped problems sort first, secure last', () => {
+  withProblems([{ ...PROB, id: 'a', name: 'Secure one', status: 'secure', nextCheck: null },
+                { ...PROB, id: 'b', name: 'Slipped one', status: 'slipped' },
+                { ...PROB, id: 'c', name: 'Untaught one', status: 'found', nextCheck: null }]);
+  const h = viewProblems();
+  const at = (n) => h.indexOf(n);
+  truthy(at('Slipped one') < at('Untaught one') && at('Untaught one') < at('Secure one'), 'order wrong');
+});
+
+t('no problems: an honest empty page, and no strip on the overview', () => {
+  withProblems([]);
+  truthy(viewProblems().includes('Nothing recorded yet'), 'empty state missing');
+  truthy(problemStrip(new Date()) === '', 'an empty strip rendered on the overview');
+});
+
+t('the overview strip counts what is open and names the next check', () => {
+  withProblems([PROB, { ...PROB, id: 'z', status: 'secure', nextCheck: null }]);
+  const h = problemStrip(new Date(2026, 11, 16));
+  truthy(h.includes('1 thing being watched') && h.includes('in 3 days') && h.includes('#/problems'), h);
+});
+
+t('a check date is read as a local day, not UTC midnight', () => {
+  const d = isoDate('2026-12-19');
+  truthy(d.getFullYear() === 2026 && d.getMonth() === 11 && d.getDate() === 19, 'isoDate shifted the day');
+  truthy(nextCheckText({ ...PROB }, new Date(2026, 11, 19)).includes('due now'), 'due today is not due now');
 });
 
 console.log('\n' + (fails ? fails + ' FAILED, ' : '') + pass + ' passed');

@@ -265,6 +265,38 @@ those topics into the warm-up slots — ordinary-looking warm-ups, never
 flagged as review. Note internally which topic each belongs to so the
 question `id`s make it traceable, but say nothing to the child.
 
+### Checking back — `brief.revisits`
+
+Each entry is a problem this child was taught days or weeks ago, due a check on
+whether it stuck. It carries the problem's `name`, the `analysis` of what goes
+wrong, and two of his real wrong answers as `examples`.
+
+For **each** entry write **exactly one** extra warm-up question:
+
+```jsonc
+{ "id": "w_r1", "ask": "738 ÷ 2", "answer": "369",
+  "revisit": "halve-with-carry",           // the entry's problemId — this is what records the result
+  "hints": [...], "slips": { "319": { "code": "dropped_carry", "say": "..." } } }
+```
+
+- **It tests the problem, not today's topic** — a halving check in a fractions
+  session is right. Aim it squarely at the mistake in the analysis: a number
+  where that exact slip is possible (an odd digit to halve, a leftover to
+  carry). A question that sidesteps the trap measures nothing.
+- **New numbers.** Never one of the `examples` — he has seen those answered.
+- **It must look like every other warm-up.** Same voice, no "remember when",
+  no "let's check", nothing in `ollie` or `slips` that names it as review. A
+  check the child can see coming is a test, and a test is what triggers avoidance.
+- **Slips from his real mistakes.** Work out what the `examples` mistake
+  produces on your new numbers, and key the slip on that value.
+- **Not counted in `brief.questionCount`.** It sits on top of the warm-up/practice
+  budget, so write that budget exactly as before and add these.
+- Usual hints for the session's `uiMode`. A hinted answer is recorded as not yet
+  secure, which is the honest result.
+
+`save-session.js` refuses a session that leaves out a due check, or carries a
+`revisit` naming a problem that is not on record.
+
 ## Voice — everything the child reads is Ollie
 
 `greeting`, `blurb`, `close.line`, `close.next`, `goal`, every `slips[].say`

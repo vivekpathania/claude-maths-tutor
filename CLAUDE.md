@@ -34,6 +34,8 @@ is kept out of it:
   - `teachingProfile` — how this child learns: grader-set `dimensions` and a
     prose `note`, plus script-computed `measured` and `concepts`. Read by the
     `teacher` agent before it writes a lesson. See "Teaching cycle records".
+  - `problems` — the parent's record of what this child has genuinely found
+    hard, and the schedule for checking back on it. See "Problems — the watch list".
 - **`sessions/{sessionId}`** — one per session, with `feedback` embedded.
   A graded session also carries `questionIndex[]` (id → section/guided),
   `quality[]`, and on a lesson `cycleOutcomes[]` — all computed by
@@ -122,6 +124,14 @@ have no guided set recorded, so nothing is excluded and their stored numbers
 are unchanged; a lesson from before the cutover therefore includes its one
 `tryIt` in `cleanScore`, which is why lesson-day clean numbers step slightly.
 
+**Revisit questions are excluded too**, from the score, the clean number, the
+question budget and the topic's `revealedCount`/`hintsUsedTotal`/`errorProfile`.
+A revisit is a check on an earlier *problem*, slipped into the warm-up, often
+in a different topic — a halving check inside a fractions session must not move
+the fractions numbers, least of all the reveal count the re-teach rule reads.
+`isScored(row)` in `public/session-shape.js` is the one definition; nothing
+else should re-derive it.
+
 ## Session lifecycle
 
 ```
@@ -201,9 +211,12 @@ A question `q`:
                                                         // how" — HOW, not just THAT. Enrichment
                                                         // only: the question still ends and scores
                                                         // exactly as a reveal always has.
-  "hintVisuals": [ null, { "type": "placeValue", ... } ]  // parallel-indexed to `hints` — a
+  "hintVisuals": [ null, { "type": "placeValue", ... } ], // parallel-indexed to `hints` — a
                                                         // diagram for a specific hint. A `null`
                                                         // entry, or a shorter array, is fine.
+  "revisit": "halve-with-carry"                        // warm-up only: a check on a recorded
+                                                        // problem. Unscored here, recorded against
+                                                        // the problem — see "Problems — the watch list".
 }
 ```
 
@@ -470,6 +483,43 @@ the idea genuinely recurs. A legacy cycle has no concept: it is recorded in
 counted in its session, invisible to the cross-topic pattern.
 
 Guided outcomes **never move a verdict**. They move the teaching.
+
+## Problems — the watch list
+
+`children/{id}.problems` is the record a parent reads to see everything the
+child has genuinely found hard, and whether it stuck after being taught. One
+entry per recurring misconception — the halving carry, not a one-off slip.
+
+```jsonc
+"items": { "halve-with-carry": {
+  "name": "...", "analysis": "...",           // grader-written
+  "status": "found|taught|checking|secure|slipped",
+  "evidence": [ { "ask", "given": [...], "expected", "revealed" } ],   // his real wrong answers
+  "taught":   [ { "sessionId", "date", "outcome" } ],
+  "revisits": [ { "ask", "given", "expected", "result": "clean|helped|wrong" } ],
+  "nextCheck": "2026-12-16", "step": 0, "slipsInARow": 0 } }
+```
+
+**The grader judges, the script counts** — the same split as `teachingProfile`.
+The grader names a problem, writes the analysis and lists the questions that
+show it (`grader.md` Step 2d). `scripts/problems.js` owns everything else, all
+from the attempt record:
+
+- **found → taught** when a graded lesson cycle has `concept` equal to the
+  problem's `id`. So a re-teach lesson must use the id as its cycle concept.
+- **Checks climb 3 → 7 → 14 → 30 days.** One warm-up question each, in whatever
+  topic is current, indistinguishable from any other warm-up. Clean → next rung;
+  clearing the 30-day check → `secure`, checks stop.
+- **Helped or wrong → `slipped`**, back to 3 days. So is the problem turning up
+  again in ordinary work after it was taught. Two slips in a row → the grader
+  re-teaches it from a different representation.
+- **Due checks are stamped onto the brief by code** (`stampRevisits`), at most
+  two per session, none on a placement or a lesson — those problems stay due for
+  the session after. `save-session.js` refuses a session that leaves one out.
+  The older topic-level `retentionQuestions` was a line in a prompt and never
+  once reached the child; this is why the new one is not.
+
+The dashboard's **Problems** page renders all of it.
 
 ## Avoidance
 

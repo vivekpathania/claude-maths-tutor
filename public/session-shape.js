@@ -72,7 +72,11 @@
    * Rows, not bare questions — the section/guided fields are what let the
    * grader split mastery from teaching without re-deriving the shape.
    *
-   *   [ { q, id, section: 'warmup'|'guided'|'practice', guided, cycleIndex, index } ]
+   *   [ { q, id, section: 'warmup'|'guided'|'practice', guided, revisit, cycleIndex, index } ]
+   *
+   * `revisit` is a problem id (see scripts/problems.js) on a warm-up that checks
+   * back on something taught days or weeks ago. Its section stays 'warmup', so
+   * the child's page renders an ordinary warm-up with nothing to mark it.
    *
    * `id` carries the page's positional fallback ('q_<n>') so a session whose
    * questions predate mandatory ids still joins up identically on both sides.
@@ -90,6 +94,7 @@
         id: (q && q.id) || ('q_' + index),
         section: section,
         guided: section === 'guided',
+        revisit: (q && q.revisit) || null,
         cycleIndex: cycleIndex === undefined ? null : cycleIndex,
         index: index,
       });
@@ -120,14 +125,27 @@
     return orderedQuestions(s).length;
   }
 
+  /* Does this question count toward the topic it sits in — its score, its
+   * clean number, its question budget? The one definition, so the grader, the
+   * save scripts and the dashboard cannot each draw the line differently.
+   *
+   * A guided question measures the teaching, not the child. A revisit measures
+   * a different problem entirely — a halving check slipped into a fractions
+   * session must not move the fractions score.
+   */
+  function isScored(row) {
+    return !!row && !row.guided && !row.revisit;
+  }
+
   /* The questions `brief.questionCount` budgets: warm-up + practice.
    *
    * Guided questions are deliberately NOT counted. On a lesson the number of
    * cycles is the teacher agent's pedagogical call, not something the grader's
-   * time budget gets to cap — see CLAUDE.md "Session size".
+   * time budget gets to cap — see CLAUDE.md "Session size". Revisits are the
+   * system's addition on top of the session, not part of it.
    */
   function countBudgetedQuestions(s) {
-    return orderedQuestions(s).filter(function (r) { return !r.guided; }).length;
+    return orderedQuestions(s).filter(isScored).length;
   }
 
   /* id → question, for anything rendering an attempt row back to its text. */
@@ -143,6 +161,7 @@
     orderedQuestions: orderedQuestions,
     countQuestions: countQuestions,
     countBudgetedQuestions: countBudgetedQuestions,
+    isScored: isScored,
     questionMap: questionMap,
   };
 });

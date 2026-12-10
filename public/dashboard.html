@@ -207,6 +207,20 @@ td.date{font-weight:800}
 .qpop-body{overflow:auto;padding:4px 22px 18px}
 .qpop-body h4.qh{margin-top:16px}
 .qpop-foot{padding:14px 22px;border-top:1px solid var(--line);text-align:right}
+/* The problems page: one card per thing the child has genuinely found hard. */
+.prob{margin-bottom:16px}
+.prob>header{display:flex;align-items:baseline;gap:12px;flex-wrap:wrap}
+.prob>header h3{flex:1;min-width:0;font-size:18px}
+.prob .found{font-size:13.5px;color:var(--ink2);margin-top:4px}
+.prob .why{font-size:15px;line-height:1.55;margin-top:12px;max-width:75ch}
+.prob h4{font-size:13px;font-weight:800;color:var(--ink2);margin:18px 0 4px}
+.prob .chk{display:inline-block;width:1.3em;font-weight:800}
+.prob .chk.ok{color:var(--sage-strong)}.prob .chk.mid{color:var(--blue-text)}.prob .chk.bad{color:var(--amber-text)}
+.prob>footer{margin-top:14px;padding-top:12px;border-top:1px solid var(--line);font-size:14px;font-weight:700}
+.pill.slipped{background:var(--amber-soft);color:var(--amber-text)}
+.prob-strip{display:flex;align-items:center;gap:14px;flex-wrap:wrap;margin-bottom:24px}
+.prob-strip p{flex:1;min-width:220px;font-size:15px}
+.page-intro{font-size:15px;max-width:72ch;margin:-6px 0 22px}
 .srow .d{font-weight:800;font-size:14px}
 .srow .t b{font-size:15px}.srow .t p{font-size:13.5px;color:var(--ink2)}
 .srow .r{font-weight:800;font-size:14px;white-space:nowrap}
@@ -252,7 +266,7 @@ td.date{font-weight:800}
 <body>
 <header class="top"><div class="top-in">
   <a class="brand" href="#/"><img src="/ollie-kit/assets/ollie-avatar.svg" alt=""><span id="brand-name">Maths</span></a>
-  <nav aria-label="Pages"><a href="#/" id="nav-overview">Overview</a><a href="#/topics" id="nav-topics">Topics</a></nav>
+  <nav aria-label="Pages"><a href="#/" id="nav-overview">Overview</a><a href="#/topics" id="nav-topics">Topics</a><a href="#/problems" id="nav-problems">Problems</a></nav>
 </div></header>
 <main id="main"><p class="muted">Loading…</p></main>
 <div class="foot"><a href="/dashboard-classic.html">Open the classic dashboard</a></div>
@@ -370,7 +384,10 @@ function build(data){
   var currentId = live && byId[live.topicId] ? live.topicId : (queue.filter(function(id){ return byId[id] && byId[id].started && byId[id].state !== 'mastered'; })[0] || null);
   return { currentId:currentId, child:child, sessions:sessions, topics:topics, byId:byId, queue:queue, done:done, graded:graded,
            waiting:sessions.find(function(s){ return s.status === 'submitted'; }) || null,
-           pending:sessions.find(function(s){ return s.status === 'pending'; }) || null };
+           pending:sessions.find(function(s){ return s.status === 'pending'; }) || null,
+           // what he has found hard — scripts/problems.js writes it, this only reads
+           problems:Object.keys((child.problems && child.problems.items) || {}).map(function(k){ return child.problems.items[k]; }),
+           problemsById:(child.problems && child.problems.items) || {} };
 }
 // Right first time (clean), questions asked (unaided), how many Ollie showed, minutes.
 function sessionStat(s, h){
@@ -405,11 +422,14 @@ function slipText(code){
    later retry got the mark. This is the "Could not do" list the classic
    dashboard had and this one lost. */
 function breakdown(s){
-  var qmap = SessionShape.questionMap(s), last = {}, all = {}, guided = {};
+  // A revisit is a check on an earlier problem, often from another topic. It is
+  // shown on the Problems page; listing it here would file it under this topic.
+  var qmap = SessionShape.questionMap(s), last = {}, all = {}, guided = {}, revisit = {};
   // A guided question sits inside the teaching and is left out of the score,
   // so counting one here would contradict the figure next to it.
-  SessionShape.orderedQuestions(s).forEach(function(r){ if(r.guided) guided[r.id] = 1; });
+  SessionShape.orderedQuestions(s).forEach(function(r){ if(r.guided) guided[r.id] = 1; if(r.revisit) revisit[r.id] = 1; });
   (s.attempts || []).forEach(function(a){
+    if(revisit[a.questionId]) return;
     last[a.questionId] = a;
     (all[a.questionId] = all[a.questionId] || []).push(a);
   });
@@ -566,6 +586,7 @@ function viewOverview(){
   var html = '<div class="page-head"><h1>Here’s how ' + esc(name) + ' is doing</h1><div class="aside">' + WEEKDAYS[today.getDay()] + ' ' + dLong(today) + '</div></div>' +
     '<div class="grid3">' +
       qcard('Is ' + first() + ' practising?', c1[0], c1[1], c1[2]) + qcard('Is it working?', c2[0], c2[1], c2[2]) + qcard('What can I do?', 'info', c3[0], c3[1]) + '</div>';
+  html += problemStrip(today);
 
   // chart + calendar
   var cg = D.graded.slice(-6);
@@ -642,6 +663,91 @@ function topicCard(t){
 }
 
 /* ── topics list ───────────────────────────────────────────────────── */
+/* ── problems: what the child has found hard, and whether it stuck ────── */
+var PSTATE = {
+  slipped:  ['slipped',  'Slipped back'],
+  taught:   ['getting',  'Taught'],
+  checking: ['getting',  'Holding up'],
+  found:    ['',         'Not taught yet'],
+  secure:   ['mastered', 'Secure'],
+};
+var PORDER = { slipped:0, taught:1, checking:1, found:2, secure:3 };
+var LANDED = { 'landed':'it landed first time', 'landed-after-hint':'it landed with a clue',
+               'needed-second-angle':'it needed a second explanation', 'not-landed':'it had not landed yet' };
+// nextCheck is YYYY-MM-DD. new Date() would read it as UTC midnight, which is
+// the previous evening anywhere west of Greenwich.
+function isoDate(s){ var m = String(s || '').match(/^(\d{4})-(\d{2})-(\d{2})$/); return m ? new Date(+m[1], +m[2]-1, +m[3]) : null; }
+function dmyShort(s){ var d = asDate(s); return d ? dShort(d) : ''; }
+function problemList(){
+  // slipped first, then whatever is due soonest, untaught next, secure last
+  return (D.problems || []).slice().sort(function(a, b){
+    return ((PORDER[a.status] || 0) - (PORDER[b.status] || 0)) ||
+      String(a.nextCheck || '~').localeCompare(String(b.nextCheck || '~')) || String(a.id).localeCompare(String(b.id));
+  });
+}
+function untilText(n){ return n <= 0 ? 'due now' : n === 1 ? 'tomorrow' : 'in ' + n + ' days'; }
+function nextCheckText(p, today){
+  if(p.status === 'secure') return 'Secure — no more checks.';
+  if(p.status === 'found') return 'Not taught yet, so not checked yet.';
+  var d = isoDate(p.nextCheck); if(!d) return '';
+  var n = daysBetween(today, d);
+  return 'Next check: ' + (n <= 0 ? 'due now, in ' + po() + ' next practice session'
+                                  : untilText(n) + ' (' + WEEKDAYS[d.getDay()].slice(0, 3) + ' ' + dShort(d) + ')') + '.';
+}
+function typedOf(given){ return (given || []).filter(function(g){ return g !== ''; }); }
+function evidenceRow(e){
+  var typed = typedOf(e.given);
+  return '<div class="qitem"><span class="ask">' + esc(e.ask) + '</span><span class="det">' +
+    (typed.length ? 'wrote <span class="mono bad">' + typed.map(esc).join('</span>, then <span class="mono bad">') + '</span>' : 'left it blank') +
+    (e.expected != null ? ' · right answer <span class="mono">' + esc(e.expected) + '</span>' : '') +
+    (e.revealed ? ' · Ollie showed ' + ob() + ' the answer' : e.exhausted ? ' · moved on' : '') +
+    (e.date ? ' · ' + dmyShort(e.date) : '') + '</span></div>';
+}
+function revisitRow(v){
+  var m = v.result === 'clean' ? ['ok', '✓', 'right first time, no clues'] :
+          v.result === 'helped' ? ['mid', '~', 'got there, but needed help'] : ['bad', '✗', 'not yet'];
+  var typed = typedOf(v.given);
+  return '<div class="qitem"><span class="ask"><span class="chk ' + m[0] + '">' + m[1] + '</span>' + esc(v.ask) + '</span><span class="det">' +
+    dmyShort(v.date) + ' · ' + m[2] +
+    (v.result !== 'clean' && typed.length ? ' · wrote <span class="mono bad">' + esc(typed[0]) + '</span>' : '') +
+    (v.expected != null ? ' · right answer <span class="mono">' + esc(v.expected) + '</span>' : '') + '</span></div>';
+}
+function problemCard(p, today){
+  var st = PSTATE[p.status] || ['', p.status];
+  return '<article class="card prob"><header><h3>' + esc(p.name || p.id) + '</h3><span class="pill ' + st[0] + '">' + st[1] + '</span></header>' +
+    '<p class="found">Found in ' + esc(p.topicName || 'a topic') + (p.firstSeen ? ', ' + dmyShort(p.firstSeen) : '') + '</p>' +
+    (p.analysis ? '<p class="why">' + esc(p.analysis) + '</p>' : '') +
+    ((p.evidence || []).length ? '<h4>What ' + esc(first()) + ' wrote</h4>' + p.evidence.slice().reverse().map(evidenceRow).join('') : '') +
+    ((p.taught || []).length ? '<h4>Taught</h4>' + p.taught.map(function(t){
+      return '<div class="qitem"><span class="ask">' + dmyShort(t.date) + '</span><span class="det">A lesson on just this — ' +
+        esc(LANDED[t.outcome] || 'taught') + '.</span></div>'; }).join('') : '') +
+    ((p.revisits || []).length ? '<h4>Checked since</h4>' + p.revisits.slice().reverse().map(revisitRow).join('') : '') +
+    '<footer>' + esc(nextCheckText(p, today)) + '</footer></article>';
+}
+function viewProblems(){
+  var today = new Date(), list = problemList();
+  var checking = list.filter(function(p){ return p.status !== 'secure' && p.status !== 'found'; }).length;
+  var secure = list.filter(function(p){ return p.status === 'secure'; }).length;
+  var html = '<div class="page-head"><h1>What ' + esc(first()) + ' has found hard</h1><div class="aside">' +
+    (list.length ? plural(list.length, 'problem') + ' · ' + checking + ' being checked · ' + secure + ' secure' : '') + '</div></div>' +
+    '<p class="muted page-intro">Each real sticking point: what went wrong, what ' + su() + ' actually wrote, and whether it stayed fixed. ' +
+    'After a lesson, Ollie checks back a few days later, then after a week, two weeks and a month — one question slipped into an ordinary warm-up, so ' +
+    su() + ' never ' + V('sees', 'see') + ' it coming.</p>';
+  if(!list.length) return html + '<section class="card"><p class="muted">Nothing recorded yet. When the same mistake turns up on more than one question, it is written down here with what went wrong.</p></section>';
+  return html + list.map(function(p){ return problemCard(p, today); }).join('');
+}
+function problemStrip(today){
+  var list = problemList(); if(!list.length) return '';
+  var open = list.filter(function(p){ return p.status !== 'secure'; });
+  var slipped = list.filter(function(p){ return p.status === 'slipped'; }).length;
+  var next = open.map(function(p){ return isoDate(p.nextCheck); }).filter(Boolean).sort(function(a, b){ return a - b; })[0];
+  return '<section class="card prob-strip"><p><b>What ' + esc(first()) + ' has found hard:</b> ' +
+    (open.length ? plural(open.length, 'thing') + ' being watched' : 'everything recorded is now secure') +
+    (slipped ? ', ' + slipped + ' slipped back' : '') +
+    (next ? '. Next check ' + untilText(daysBetween(today, next)) : '') + '.</p>' +
+    '<a class="btn ghost sm" href="#/problems">See what went wrong</a></section>';
+}
+
 function viewTopics(){
   var strands = []; D.topics.forEach(function(t){ if(strands.indexOf(t.strand) === -1) strands.push(t.strand); });
   var started = D.topics.filter(function(t){ return t.started; }).sort(function(a, b){ return (b.id === D.currentId) - (a.id === D.currentId); });
@@ -726,8 +832,10 @@ function nextCard(t){
   var sec = null;
   rows.forEach(function(r){
     if(r.section !== sec){ sec = r.section; body += '<h4 class="qh">' + esc(SECTION[sec] || sec) + '</h4>'; }
+    var pr = r.revisit && D.problemsById[r.revisit];
     body += '<div class="qitem"><span class="ask">' + esc((r.q && r.q.ask) || r.id) + '</span>' +
-      '<span class="det">answer <span class="mono">' + esc(r.q && r.q.answer != null ? String(r.q.answer) : '—') + '</span></span></div>';
+      '<span class="det">answer <span class="mono">' + esc(r.q && r.q.answer != null ? String(r.q.answer) : '—') + '</span>' +
+      (r.revisit ? ' · checking back on: ' + esc((pr && pr.name) || r.revisit) : '') + '</span></div>';
   });
   return head + '<button class="btn ghost sm peek-btn" data-act="peek" data-id="' + esc(t.id) + '">Show me the ' +
     plural(rows.length, 'question') + ' and the answers</button></section>' +
@@ -856,9 +964,10 @@ function render(){
   var tm = h.match(/^#\/topic\/(.+)$/);
   if(tm){ page = 'topics'; html = viewTopic(decodeURIComponent(tm[1])); }
   else if(h === '#/topics'){ page = 'topics'; html = viewTopics(); }
+  else if(h === '#/problems'){ page = 'problems'; html = viewProblems(); }
   else html = viewOverview();
   main.innerHTML = html;
-  ['overview', 'topics'].forEach(function(k){
+  ['overview', 'topics', 'problems'].forEach(function(k){
     var a = document.getElementById('nav-' + k);
     if(k === page) a.setAttribute('aria-current', 'page'); else a.removeAttribute('aria-current');
   });

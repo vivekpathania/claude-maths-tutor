@@ -32,7 +32,8 @@ function fail(msg) {
   throw new SaveRefused(msg);
 }
 
-const { countQuestions, orderedQuestions, normalizeTeach } = require("../public/session-shape.js");
+const { countQuestions, orderedQuestions, normalizeTeach, isScored, questionMap } = require("../public/session-shape.js");
+const { validateFound, mergeProblems, stampRevisits } = require("./problems.js");
 
 // A mark is either the string or a { id, mark } object — read it the same way
 // everywhere. Comparing the raw entry to "correct" counted every keyed mark as wrong.
@@ -165,9 +166,16 @@ const todayISO = () => todayParts().join("-");                                  
 // Deterministic per-session stats, computed from the session's OWN attempts[]
 // rather than trusted from the agent — removes a whole class of hand-counting
 // mistakes. One row per questionId, taken from its LAST try.
-function statsFromAttempts(session) {
+//
+// `skip` holds question ids that are not about this topic — the revisit checks
+// slipped into the warm-up (scripts/problems.js). A reveal on a halving check in
+// a fractions session must not land in the fractions revealedCount: the
+// re-teach rule reads that number.
+function statsFromAttempts(session, skip) {
+  const out = skip || new Set();
+  const attempts = (session.attempts || []).filter((a) => !out.has(a.questionId));
   const byQ = new Map();
-  for (const a of session.attempts || []) byQ.set(a.questionId, a); // later tries overwrite earlier
+  for (const a of attempts) byQ.set(a.questionId, a); // later tries overwrite earlier
   let hintsUsedTotal = 0, revealedCount = 0, exhaustedCount = 0;
   for (const a of byQ.values()) {
     hintsUsedTotal += a.hintsUsed || 0;
@@ -179,7 +187,7 @@ function statsFromAttempts(session) {
   // the child later fixed — so scan every attempt, not just the last one.
   const slipCodes = [];
   const seenSlip = new Set();
-  for (const a of session.attempts || []) {
+  for (const a of attempts) {
     if (!a.slipCode) continue;
     const key = a.questionId + "\u0000" + a.slipCode;
     if (seenSlip.has(key)) continue;      // one mistake per question counts once
@@ -584,6 +592,22 @@ async function main() {
     : checkHardInvariants(prevTopic, g, session);
   validateTeachingProfile(g.teachingProfile, session.kind || null);
 
+  // Problems the grader recorded — checked against what is already on record,
+  // before anything is written. A revisit question is never evidence of a NEW
+  // finding: its result is recorded against its own problem already, and filing
+  // it twice would count one wrong answer as both a failed check and a relapse.
+  const revisitIds = new Set(resolved.filter((r) => r.row.revisit).map((r) => r.id));
+  const prevProblems = await getDoc(`problems/${g.childId}`);
+  const problemErrs = validateFound(g.problems, resolved.map((r) => r.id),
+                                    Object.keys((prevProblems && prevProblems.items) || {}));
+  const revisitOf = new Map(resolved.filter((r) => r.row.revisit).map((r) => [r.id, r.row.revisit]));
+  for (const p of Array.isArray(g.problems) ? g.problems : [])
+    for (const qid of p.questionIds || [])
+      if (revisitIds.has(qid))
+        problemErrs.push(`${p.id}: "${qid}" is the revisit check on "${revisitOf.get(qid)}" — ` +
+                         `its result is already recorded there, so it cannot also be evidence.`);
+  if (problemErrs.length) fail("problems:\n  " + problemErrs.join("\n  "));
+
   // Deterministic cross-check: warn (do not block) if the agent's marks
   // disagree with what the page itself recorded as correct — the agent's
   // human-fairness judgment (clumsy-but-right wording) is allowed to differ,
@@ -614,9 +638,11 @@ async function main() {
   // explanation it tests, with the full hint ladder up. Getting it right
   // measures whether the teaching landed, not whether the topic is mastered.
   // cleanScore — the number the grader's advance thresholds read — therefore
-  // counts unaided (non-guided) questions only.
-  const questionIndex = resolved.map((r) => ({ id: r.id, section: r.row.section, guided: r.row.guided }));
-  const unaided = resolved.filter((r) => !r.row.guided);
+  // counts unaided (non-guided) questions only. A revisit is out for a different
+  // reason: it measures a problem from another day, often another topic.
+  const questionIndex = resolved.map((r) => ({ id: r.id, section: r.row.section, guided: r.row.guided,
+                                               revisit: r.row.revisit || null }));
+  const unaided = resolved.filter((r) => isScored(r.row));
   const unaidedQuality = unaided.map((r) =>
     r.mark === "wrong" ? "wrong" : (cleanMap.get(r.id) ? "clean" : "helped"));
   const cleanCount = unaidedQuality.filter((q) => q === "clean").length;
@@ -627,6 +653,21 @@ async function main() {
 
   const cycleOutcomes = buildCycleOutcomes(session, resolved);
   g._cycleOutcomes = cycleOutcomes;
+
+  // Merged here, written last (Write 6): the brief needs to know what is due
+  // AFTER this session's checks are counted, not before.
+  const problemsAlready = !!prevProblems && prevProblems.updatedBySession === g.sessionId;
+  const revisitResults = resolved
+    .map((r, i) => ({ r, result: quality[i] }))
+    .filter(({ r }) => r.row.revisit)
+    .map(({ r, result }) => ({ questionId: r.id, problemId: r.row.revisit, result }));
+  const problems = problemsAlready ? prevProblems : mergeProblems(prevProblems, {
+    sessionId: g.sessionId, todayDMY: todayDMY(), todayISO: todayISO(),
+    topicId: g.topicId, topicName: session.topicName || null,
+    found: Array.isArray(g.problems) ? g.problems : [],
+    questions: questionMap(session), attempts: session.attempts,
+    cycleOutcomes, revisits: revisitResults,
+  });
 
   // ── Write 1: session doc gets marks + quality + the parent-facing summary ──
   await setDoc(`sessions/${g.sessionId}`, {
@@ -648,7 +689,12 @@ async function main() {
   console.log(`✓ feedback/${g.sessionId} — ${items.length} note${items.length === 1 ? "" : "s"} embedded, status → graded`);
 
   // ── Write 3: topicStatus merge ────────────────────────────────────────────
-  g._sessionStats = statsFromAttempts(session);
+  g._sessionStats = statsFromAttempts(session, revisitIds);
+  // A revisit is diagnosed against its own problem, never against this topic.
+  if (Array.isArray(g.diagnosis) && g.diagnosis.some((d) => revisitIds.has(d.questionId))) {
+    console.log("• diagnosis named a revisit check — left out of this topic's errorProfile.");
+    g.diagnosis = g.diagnosis.filter((d) => !revisitIds.has(d.questionId));
+  }
   g._sessionKind = session.kind || null;
   // What this session actually was, for the history entry above.
   g._sessionStage = session.stage || null;
@@ -666,8 +712,12 @@ async function main() {
               (updated.backtrackTo ? ` ⚠ BACKTRACK → ${updated.backtrackTo}` : ""));
 
   // ── Write 4: the session brief for the next build step ───────────────────
+  // Its checks are stamped from the problem record, not authored: date
+  // arithmetic belongs in code.
+  if (g.brief) stampRevisits(g.brief, problems, todayISO());
   await setDoc(`brief/${g.childId}`, g.brief ? { ...g.brief, generatedAt: new Date().toISOString(), generatedBySession: g.sessionId } : null);
-  if (g.brief) console.log(`✓ brief/${g.childId} — next: ${g.brief.topicName} [${g.brief.phase}]`);
+  if (g.brief) console.log(`✓ brief/${g.childId} — next: ${g.brief.topicName} [${g.brief.phase}]` +
+                          (g.brief.revisits.length ? ` · checking back on: ${g.brief.revisits.map((r) => r.problemId).join(", ")}` : ""));
   else console.log("• brief/" + g.childId + " cleared — no next session (all topics mastered, or parent review needed).");
 
   // ── Write 5: the teaching profile — how this child learns ────────────────
@@ -685,6 +735,20 @@ async function main() {
         .map(([k]) => k);
       console.log(`✓ teachingProfile/${g.childId} — ${Object.keys(merged.concepts || {}).length} concept(s) tracked` +
                   (hard.length ? `, needing another angle: ${hard.join(", ")}` : ""));
+    }
+  }
+
+  // ── Write 6: problems — what he found hard, and when to check back ───────
+  if (problemsAlready) console.log("• problems already hold this session — not merged again.");
+  else if (Object.keys(problems.items || {}).length) {
+    await setDoc(`problems/${g.childId}`, problems);
+    const before = (prevProblems && prevProblems.items) || {};
+    for (const p of Object.values(problems.items)) {
+      const was = before[p.id];
+      if (!was) console.log(`✓ problems/${g.childId} — recorded: ${p.id} ("${p.name}")`);
+      else if (was.status !== p.status || was.nextCheck !== p.nextCheck)
+        console.log(`✓ problems/${g.childId} — ${p.id}: ${was.status} → ${p.status}` +
+                    (p.nextCheck ? `, next check ${p.nextCheck}` : ""));
     }
   }
 

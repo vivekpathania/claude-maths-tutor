@@ -14,6 +14,8 @@ const fs = require('fs');
 const path = require('path');
 const { getDoc, setDoc, assertReachable, close } = require('./db');
 const { SESSION_MINUTES } = require('./session-minutes');
+const { stampRevisits } = require('./problems.js');
+const { todayISO } = require('./save-grading.js');
 
 const PHASES = ['placement', 'lesson', 'practice', 'check', 'retest'];
 
@@ -61,9 +63,16 @@ async function main() {
   const child = await getDoc(`children/${g.childId}`);
   if (!child) fail(`children/${g.childId} does not exist. Run /setup-child first.`);
 
+  // The checks due on earlier problems are stamped here exactly as
+  // save-grading.js stamps them — a brief re-decided by hand must not be the
+  // one that forgets them.
+  if (g.brief) {
+    stampRevisits(g.brief, await getDoc(`problems/${g.childId}`), todayISO());
+  }
   await setDoc(`brief/${g.childId}`, g.brief ? { ...g.brief, generatedAt: new Date().toISOString(), generatedBySession: null } : null);
 
-  if (g.brief) console.log(`✓ brief/${g.childId} — ${g.brief.topicName} [${g.brief.phase}]`);
+  if (g.brief) console.log(`✓ brief/${g.childId} — ${g.brief.topicName} [${g.brief.phase}]` +
+                          (g.brief.revisits.length ? ` · checking back on: ${g.brief.revisits.map((r) => r.problemId).join(', ')}` : ''));
   else console.log(`• brief/${g.childId} cleared — every topic mastered.`);
 }
 

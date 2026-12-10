@@ -81,7 +81,9 @@ async function main() {
     qs.forEach((q, i) => {
       const tries = byQ.get(q.id) || [];
       const last = tries[tries.length - 1];
-      console.log(`\n${i + 1}. [${q.section}] ${q.ask}`);
+      // A revisit is a check on an earlier problem: marked like any question,
+      // but never diagnosed as this topic's error (grader.md Step 2d).
+      console.log(`\n${i + 1}. [${q.section}${q.revisit ? ` · revisit: ${q.revisit}` : ""}] ${q.ask}`);
       console.log(`    expected: ${q.answer}`);
       if (!tries.length) {
         console.log("    → (not attempted)");
@@ -106,7 +108,7 @@ async function main() {
       prevSessionId: target.prevSessionId || "",
       expectedMarks: qs.length,
       questions: qs.map((q) => ({
-        id: q.id, section: q.section, guided: !!q.guided, cycleIndex: q.cycleIndex,
+        id: q.id, section: q.section, guided: !!q.guided, revisit: q.revisit || null, cycleIndex: q.cycleIndex,
         ask: q.ask, expected: q.answer,
         tries: (byQ.get(q.id) || []).map((t) => ({
           given: t.given, correct: !!t.correct, hintsUsed: t.hintsUsed || 0, slipCode: t.slipCode || null,

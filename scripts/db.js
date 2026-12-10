@@ -59,6 +59,7 @@ const VIRTUAL = {
   feedback:    { col: 'sessions', field: 'feedback'    },
   brief:       { col: 'children', field: 'brief'       },
   teachingProfile: { col: 'children', field: 'teachingProfile' },
+  problems:        { col: 'children', field: 'problems'        },
 };
 
 // Strip _id → id for callers

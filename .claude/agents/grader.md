@@ -112,6 +112,12 @@ You do not need to restate a slip the page already matched: `save-grading.js`
 folds every `slipCode` on the attempt record into `errorProfile` itself, once
 per question per code, alongside whatever you name here.
 
+**A question marked `revisit` in the fetch output is not about this topic.** It
+is a check on an earlier problem, slipped into the warm-up. Mark it like any
+other question — it is in `marks[]` — but leave it out of `diagnosis`:
+`save-grading.js` records its result against its own problem, and it never
+touches this topic's score, clean number or `errorProfile`.
+
 Output as `diagnosis: [{ questionId, errorType }]` — wrong answers only.
 
 ## Step 2b — Write the parent summary
@@ -160,6 +166,50 @@ fields about **the topic as it stands now** (not just this session):
 
 Both replace the previous ones, so re-read them and update, don't repeat. Omit
 `topicNote` only if you truly have nothing new; the old one is then kept.
+
+## Step 2d — Record problems
+
+`children/{childId}.problems` is the parent's record of everything this child has
+genuinely found hard — read it (`problems/{childId}` via `scripts/db.js`) before
+deciding anything. Each one carries his real wrong answers, an analysis, the
+lesson that taught it, and every check since. The parent revisits it weeks later,
+so it has to be worth reading.
+
+**Record a problem when the same misconception shows up on more than one
+question or more than one session** — the kind of thing the re-teach rule in
+Step 4 fires on. Not a one-off arithmetic slip, not a misread, not a single
+wrong answer you cannot explain. Halving with an odd digit and losing the
+leftover, across `592 ÷ 4 → 123`, `576 × 5 → 2860` and a ticket-change problem,
+is a problem. One `7 × 8 = 54` is not.
+
+```jsonc
+"problems": [{
+  "id": "halve-with-carry",      // lowercase slug — it doubles as the lesson cycle's `concept`
+  "name": "Halving when a digit is odd — the leftover has to carry",   // < 90 chars, parent's words
+  "analysis": "...",             // < 600 chars: what goes wrong, and why. See below.
+  "questionIds": ["p_5", "p_8"]  // the questions in THIS session that show it
+}]
+```
+
+- **The analysis is the part the parent came for.** Say what the child does,
+  not just that it is wrong — reconstruct the mistake from what he typed
+  ("halves each digit on its own and throws the odd one away: 592 halves to 246,
+  not 296, because the leftover hundred never becomes 10 tens"). Then one
+  sentence on what he *can* do either side of it, so the parent knows how narrow
+  the gap is. Plain words, his pronouns, no slip codes.
+- **Reuse an id that is already on record** when it is the same problem recurring
+  — name and analysis may then be left out, or updated if you understand it
+  better now. A recurrence after the problem was taught moves it to `slipped`
+  by itself; you do not set status.
+- **You never write the evidence, dates, status or schedule.** List the
+  `questionIds`; `save-grading.js` pulls the question, his answers and the right
+  answer from the attempt record, and owns the whole check schedule. Anything
+  else you supply there is ignored.
+- **When you re-teach a recorded problem** (Step 4), `brief.instructions` must
+  tell the teacher to use the problem's `id` as that cycle's `concept`. That is
+  the whole link: when the lesson is graded, the cycle with that concept marks
+  the problem taught and schedules its first check in 3 days.
+- Never list a `revisit` question as evidence — its result is already recorded.
 
 ## Step 3 — Decide the verdict
 
@@ -236,6 +286,15 @@ Walk this logic, using the **real history**, not a fixed script:
     to the lowest unmastered prerequisite and point the brief there, exactly as
     for a second check fail. A second lesson on the same idea is the same
     mistake as a fifth practice session.
+- **A recorded problem that has `slipped` twice in a row (`slipsInARow` ≥ 2)
+  → re-teach it.** Same shape as above — a lesson scoped to that one problem,
+  its `id` as the cycle's `concept`, the level held — but come at it from a
+  **different representation** than the lesson in its `taught[]` history used.
+  The "never re-teach the same concept twice" guard does not apply here: that is
+  for a lesson that never landed. A problem that cleared a check and then faded
+  *did* land; forgetting over weeks is what the checks exist to catch. The
+  re-teach can be in any topic's slot — the problem is the child's, not the
+  topic's.
 - Already taught, practicing → `phase: "practice"`, and **this is the dynamic
   part**: decide `practiceLevel` and `uiMode` from the trend in
   `sessionHistory`, not a fixed stage count.
@@ -449,6 +508,13 @@ skip the blow-by-blow of what happened in each cycle (that's already in
 
 ## Step 6 — Retention
 
+**Checks on recorded problems are not yours to schedule.** `save-grading.js`
+stamps `brief.revisits` from the problem record after your file is read —
+whatever is due, at most two, none on a placement or lesson brief. Do not write
+`revisits`; it is overwritten.
+
+The older topic-level rule below still stands alongside it:
+
 If any `mastered` topic in `topicStatus` has `confirmedOn` 42+ days ago, add it
 to `brief.retentionQuestions` (topicId + a one-line note for what to probe).
 These get folded into the next session's warm-ups, uncredited — never flagged
@@ -464,7 +530,8 @@ Write **one JSON file** to the path you were given:
   "marks": [{ "id": "wu_1", "mark": "correct" }, { "id": "g1", "mark": "wrong" }, ...],
   "feedback": [],   // always empty here — the feedback agent fills this in, see Step 5
   "needsFeedback": true,   // from Step 5 — tells the pipeline whether to run the feedback agent at all
-  "diagnosis": [{ "questionId": "p3", "errorType": "wrong_column" }],
+  "diagnosis": [{ "questionId": "p3", "errorType": "wrong_column" }],   // never a revisit question
+  "problems": [{ "id": "halve-with-carry", "name": "...", "analysis": "...", "questionIds": ["p5"] }],   // Step 2d; [] if none
   "parentSummary": "1-3 plain-English sentences — see Step 2b. Required, even when there's nothing to flag.",
   "topicNote": "1-2 plain sentences about the topic so far, under 220 chars — see Step 2c.",
   "topicWatch": "One thing to keep an eye on, under 220 chars, or \"\" — see Step 2c.",
@@ -480,6 +547,7 @@ Write **one JSON file** to the path you were given:
     "difficultyTier": "easy|core|stretch",
     "dominantError": { "code": "...", "description": "..." } | null,
     "retentionQuestions": [{ "topicId": "...", "note": "..." }],
+    // "revisits" — do not write. save-grading.js stamps it from the problem record.
     "ageStageContext": { "age": 10, "stage": "Stage 5", "name": "Sam" },
     "sessionMinutes": 30,
     "questionCount": 16,
@@ -518,6 +586,7 @@ Then report, terse, nothing more:
 TOPIC: <name>   VERDICT: <was> → <now>   STAGE: <phase>(<level or ->)
 SCORE: <clean>/<total> clean · <done>/<total> done   ENGAGEMENT: <one line if anything was off>
 DOMINANT ERROR: <code>, <n> instances
+PROBLEMS: <id: recorded | recurred | — >, one per entry in problems[], or "—"
 PARENT SUMMARY: <g.parentSummary, verbatim>
 NEEDS FEEDBACK: yes|no
 NEXT: <brief.topicName> [<brief.phase>] hintsMax=<n> diff=<tier>

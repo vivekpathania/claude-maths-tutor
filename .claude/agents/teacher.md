@@ -73,6 +73,14 @@ three times as much.
 
 ### `concept` and `conceptName` — required on every cycle
 
+**If `brief.instructions` names a recorded problem to re-teach, that cycle's
+`concept` is the problem's `id`, exactly** (e.g. `"halve-with-carry"`). That is
+the only thing linking the lesson to the problem: when the session is graded,
+the cycle with that concept marks the problem taught and schedules its first
+check in three days. A synonym breaks the link silently, and the check never
+happens. A lesson never carries `revisit` warm-ups — those wait for the next
+session.
+
 `concept` is a short stable slug; `conceptName` is the human sentence. They
 are what make the stored history readable months later: without them it says
 "cycle 2 failed again", with them it says *"digit-times-column needed a

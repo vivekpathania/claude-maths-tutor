@@ -487,6 +487,18 @@ function verify(session) {
       errors.push({ where: tag, msg: 'Missing "ask" (the question text).' });
       continue;
     }
+    // A revisit checks back on an earlier problem (scripts/problems.js). It is
+    // only ever a warm-up — the one slot where an off-topic question reads as
+    // ordinary — and never in a placement, whose ten questions are scored in
+    // absolute bands.
+    if (q.revisit !== undefined && q.revisit !== null) {
+      if (typeof q.revisit !== 'string' || !/^[a-z0-9]+(-[a-z0-9]+)*$/.test(q.revisit))
+        errors.push({ where: tag, msg: `revisit "${q.revisit}" must be a problem id slug, e.g. "halve-with-carry".` });
+      if (!where.startsWith('warmup'))
+        errors.push({ where: tag, msg: 'A revisit question goes in warmup.items only — anywhere else it stops looking like an ordinary warm-up.' });
+      if (session.kind === 'placement' || session.kind === 'lesson')
+        errors.push({ where: tag, msg: `A ${session.kind} carries no revisits (scripts/problems.js, stampRevisits) — the check stays due for the next session.` });
+    }
     if (q.id) {
       if (seenIds.has(q.id))
         errors.push({ where: tag, msg: `Duplicate question id "${q.id}" (also ${seenIds.get(q.id)}).` });
