@@ -174,7 +174,48 @@ function statsFromAttempts(session) {
     if (a.revealed) revealedCount++;
     if (a.exhausted) exhaustedCount++;
   }
-  return { hintsUsedTotal, revealedCount, exhaustedCount, answered: byQ.size };
+  // The page's own reading of WHICH mistake was made, matched against the
+  // question's `slips`. It sits on the try that earned it — often an early try
+  // the child later fixed — so scan every attempt, not just the last one.
+  const slipCodes = [];
+  const seenSlip = new Set();
+  for (const a of session.attempts || []) {
+    if (!a.slipCode) continue;
+    const key = a.questionId + "\u0000" + a.slipCode;
+    if (seenSlip.has(key)) continue;      // one mistake per question counts once
+    seenSlip.add(key);
+    slipCodes.push([a.questionId, a.slipCode]);
+  }
+  return { hintsUsedTotal, revealedCount, exhaustedCount, answered: byQ.size, slipCodes };
+}
+
+// errorProfile, from BOTH sources: what the grader named, and what the page
+// measured. Pure, so it can be tested without a database.
+//
+// Only the grader's `diagnosis` used to reach here, and a diagnosis entry holds
+// one errorType. On day 11 all three went to `needed-showing` — the mechanism,
+// which `revealedCount` already records — so the one slot that could have said
+// `dropped_carry` was spent on a number stored elsewhere, and the `only_halved`
+// the page had already measured was thrown away. Both sources now count, once
+// per question per code, so naming the mechanism no longer costs the maths.
+function mergeErrorProfile(prevProfile, diagnosis, slipCodes, today, sessionId) {
+  const errorProfile = { ...(prevProfile || {}) };
+  const errorCounts = {};
+  const seen = new Set();
+  const bump = (questionId, code) => {
+    if (!code) return;
+    const key = (questionId || "") + "\u0000" + code;
+    if (seen.has(key)) return;
+    seen.add(key);
+    errorCounts[code] = (errorCounts[code] || 0) + 1;
+    const p = errorProfile[code] || { count: 0, lastSeen: null, lastSessionId: null };
+    errorProfile[code] = { count: p.count + 1, lastSeen: today, lastSessionId: sessionId };
+  };
+  for (const d of (Array.isArray(diagnosis) ? diagnosis : [])) bump(d.questionId, d.errorType);
+  for (const [questionId, code] of (slipCodes || [])) bump(questionId, code);
+  const dominantErrors = Object.entries(errorCounts)
+    .sort((a, b) => b[1] - a[1]).map(([code]) => code);
+  return { errorProfile, dominantErrors };
 }
 
 // The teaching profile — how this child learns, so the teacher agent can
@@ -350,16 +391,8 @@ async function mergeTopicStatus(childId, sessionId, g, verdict, checkAttempts, b
   const total = g.marks.length;
   const stats = g._sessionStats || {}; // injected by main() after reading the session doc
 
-  const errorProfile = { ...prev.errorProfile };
-  const diagnosis = Array.isArray(g.diagnosis) ? g.diagnosis : [];
-  const errorCounts = {};
-  for (const d of diagnosis) {
-    if (!d.errorType) continue;
-    errorCounts[d.errorType] = (errorCounts[d.errorType] || 0) + 1;
-    const p = errorProfile[d.errorType] || { count: 0, lastSeen: null, lastSessionId: null };
-    errorProfile[d.errorType] = { count: p.count + 1, lastSeen: today, lastSessionId: sessionId };
-  }
-  const dominantErrors = Object.entries(errorCounts).sort((a, b) => b[1] - a[1]).map(([code]) => code);
+  const { errorProfile, dominantErrors } =
+    mergeErrorProfile(prev.errorProfile, g.diagnosis, stats.slipCodes, today, sessionId);
 
   // ── On known/mastered scored by a placement session specifically ────────
   const isPlacementGrade = g._sessionKind === "placement";
@@ -670,4 +703,5 @@ if (require.main === module) {
     .finally(() => close());
 }
 module.exports = { markOf, countCorrect, todayDMY, todayISO,
-                   checkHardInvariants, buildHistoryEntryStage, checkFeedbackReady, SaveRefused };
+                   checkHardInvariants, buildHistoryEntryStage, checkFeedbackReady, SaveRefused,
+                   statsFromAttempts, mergeErrorProfile };

@@ -88,11 +88,29 @@ seconds was not read.
 
 ## Step 2 — Diagnose
 
-For every wrong answer, assign one `errorType` from CLAUDE.md's taxonomy
-(`stopped-early`, `missed-remainder`, `calc-slip`, `misread`, `blank`,
-`needed-showing`) or a topic-specific `slipCode` if the question had one that
-matched. `needed-showing` (an attempt with `revealed:true`) always outranks a
-plain wrong answer — hints were not enough.
+For every wrong answer, assign one `errorType`: **the maths mistake**, named
+with the question's own matching `slipCode` where one matched, or from
+CLAUDE.md's taxonomy (`stopped-early`, `missed-remainder`, `calc-slip`,
+`misread`, `blank`).
+
+**Name the maths, not the mechanism.** `needed-showing` and `needed-exit` say
+how the question *ended*, and that is already recorded for you — every session
+entry carries `revealedCount` and `exhaustedCount`, computed from the attempts.
+An entry holds one `errorType`, so spending it on the mechanism buys a number
+you already have and discards the only thing nothing else captures. Day 11 put
+`needed-showing` on all three revealed questions; four sessions of a halving
+carry collapsing left no trace in `errorProfile`, and the brief that finally
+re-taught it had to be reasoned out of the raw answers instead. Reach for
+`needed-showing`/`needed-exit` only when the maths mistake genuinely cannot be
+identified from what the child typed.
+
+A reveal *does* outrank a plain wrong answer — but in **what you do about it**
+(re-teach, a different angle, Step 4's phase decision), not in what you call it
+here.
+
+You do not need to restate a slip the page already matched: `save-grading.js`
+folds every `slipCode` on the attempt record into `errorProfile` itself, once
+per question per code, alongside whatever you name here.
 
 Output as `diagnosis: [{ questionId, errorType }]` — wrong answers only.
 
@@ -195,6 +213,29 @@ Walk this logic, using the **real history**, not a fixed script:
 - Topic's `topicStatus` carries `reteach` (parent asked for a fresh lesson) →
   `phase: "lesson"`, whatever the verdict.
 - `verdict: weak` or `partial`, topic not yet taught → `phase: "lesson"`.
+- **One step failing over and over → `phase: "lesson"`, even mid-practice.**
+  Practice *measures* a skill; it does not teach one. When the history says a
+  single sub-skill keeps collapsing while everything around it is fine, another
+  practice session tests a thing nobody has explained — and the child spends a
+  day being shown answers. Re-teach it instead. The signal, read from stored
+  data rather than from one session:
+  - the same `dominantErrors` code in **two consecutive** sessions, or two or
+    more reveals/exhausted attributable to that step across the last two, **and**
+  - `cleanScore` flat or falling across those sessions (no advance earned).
+  Then:
+  - **Scope the lesson to that one step, not the topic.** `instructions` names
+    the sub-skill, quotes the child's own wrong answers as the mistake to
+    address, and says what the practice half drills — that step alone, at the
+    level they were already on. A lesson that re-covers the whole topic wastes
+    the four sessions that worked.
+  - **Keep `verdict` and `practiceLevel` where they are.** A re-teach is not a
+    demotion; the level you return to afterwards is the level you left.
+  - **Never re-teach the same concept twice.** If `teachingHistory` already
+    carries a lesson whose `cycles[].concept` covers this step and it is *still*
+    failing, the gap is underneath this topic, not inside it: set `backtrackTo`
+    to the lowest unmastered prerequisite and point the brief there, exactly as
+    for a second check fail. A second lesson on the same idea is the same
+    mistake as a fifth practice session.
 - Already taught, practicing → `phase: "practice"`, and **this is the dynamic
   part**: decide `practiceLevel` and `uiMode` from the trend in
   `sessionHistory`, not a fixed stage count.

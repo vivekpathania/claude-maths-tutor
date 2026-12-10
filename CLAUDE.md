@@ -356,7 +356,12 @@ what they can do unaided on first contact with the topic.
   there was nothing to lean on.
 
 Use these same names as `slipCode`/`errorType` values so `errorProfile`
-aggregates correctly. Topic-specific codes are fine (`shift_wrong_way`,
+aggregates correctly. It is fed from **both** sources — the `errorType` the
+grader names per wrong answer, and every `slipCode` the page matched on the
+attempts (once per question per code, scanning all tries, so a mistake the
+child later fixed still counts). `needed-showing`/`needed-exit` are already
+counted mechanically as `revealedCount`/`exhaustedCount`, so an `errorType`
+should name the **maths** mistake wherever one can be identified. Topic-specific codes are fine (`shift_wrong_way`,
 `wrong_column`, ...) — reuse them across sessions on the same topic.
 
 ## Progression — dynamic, not a fixed script
