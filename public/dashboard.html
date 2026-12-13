@@ -838,7 +838,8 @@ function nextCard(t){
       (r.revisit ? ' · checking back on: ' + esc((pr && pr.name) || r.revisit) : '') + '</span></div>';
   });
   return head + '<button class="btn ghost sm peek-btn" data-act="peek" data-id="' + esc(t.id) + '">Show me the ' +
-    plural(rows.length, 'question') + ' and the answers</button></section>' +
+    plural(rows.length, 'question') + ' and the answers</button>' +
+    ' <a class="btn ghost sm peek-btn" href="/index.html?preview" target="_blank" rel="noopener">Try it yourself — nothing is saved</a></section>' +
     '<dialog class="qpop" id="qpop-' + esc(t.id) + '"><form method="dialog" class="qpop-head">' +
       '<div><b>' + esc(KIND[p.kind] || 'Session') + ' waiting for ' + esc(first()) + '</b>' +
       '<span>' + esc(t.name) + ' · ' + plural(rows.length, 'question') + '</span></div>' +

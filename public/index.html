@@ -65,6 +65,10 @@ body{min-height:100svh;min-height:var(--vvh,100svh)}
   <!-- Today's goal. It used to be a footer bar; nothing may sit fixed at the bottom now
        that Ollie lives in that corner. -->
   <p id="page-foot" class="page-foot-note"></p>
+  <div id="preview-banner" class="session-banner" hidden>
+    <span aria-hidden="true">👀</span>
+    <span><b>Parent preview</b> — this is the session waiting for your child. Nothing you type is saved, and it stays waiting for them.</span>
+  </div>
   <div id="demo-banner" class="session-banner" hidden>
     <span aria-hidden="true">🧪</span>
     <span><b>Demo session</b> — no child profile is set up yet. Your answers won't be saved. <a href="/dashboard.html" class="underline">Set up a profile →</a></span>
@@ -146,6 +150,9 @@ body{min-height:100svh;min-height:var(--vvh,100svh)}
   setVVH();
 
   var SESSION = null;
+  // ?preview — a parent trying the queued session. Every write is skipped, so the
+  // session stays pending and untouched for the child.
+  var PREVIEW = /[?&]preview(=|&|$)/.test(location.search);
 
   /* ── answer normalisation + marking ──────────────────────────────── */
   // public/answer.js holds the one definition, shared with
@@ -208,7 +215,8 @@ body{min-height:100svh;min-height:var(--vvh,100svh)}
   // a borrowed iPad cannot read the dashboard or delete anything.
   var KEY_STORE = 'tutorChildKey';
   function tutorKey(){
-    try { return localStorage.getItem(KEY_STORE) || ''; } catch(e){ return ''; }
+    // A preview opened from the dashboard uses the parent's key, so it works on a laptop that never had the child's.
+    try { return (PREVIEW && localStorage.getItem('tutorAdminKey')) || localStorage.getItem(KEY_STORE) || ''; } catch(e){ return ''; }
   }
   function setTutorKey(k){
     try { localStorage.setItem(KEY_STORE, k); } catch(e){}
@@ -322,7 +330,7 @@ body{min-height:100svh;min-height:var(--vvh,100svh)}
   // submitted it, and reloading would snatch away the screen saying well done.
   var lastStaleCheck = 0;
   function checkSessionStillCurrent(){
-    if(!SESSION || SESSION.demo || staleSeen) return;
+    if(!SESSION || SESSION.demo || PREVIEW || staleSeen) return;
     if(Date.now() - lastStaleCheck < 60000) return;   // a glance away is not a new day
     lastStaleCheck = Date.now();
     apiFetch('/api/sessions/next')
@@ -337,12 +345,12 @@ body{min-height:100svh;min-height:var(--vvh,100svh)}
 
   function postAttempt(data){
     if(SESSION) (SESSION.attempts = SESSION.attempts || []).push(data);
-    if(!SESSION || SESSION.demo) return;
+    if(!SESSION || SESSION.demo || PREVIEW) return;
     data.clientId = newClientId();
     enqueue('/api/sessions/'+SESSION.id+'/attempts', data);
   }
   function postFinish(summary){
-    if(!SESSION || SESSION.demo) return Promise.resolve();
+    if(!SESSION || SESSION.demo || PREVIEW) return Promise.resolve();
     return enqueue('/api/sessions/'+SESSION.id+'/finish', summary);
   }
 
@@ -1996,6 +2004,8 @@ body{min-height:100svh;min-height:var(--vvh,100svh)}
     .then(function(results){
       var session = results[2];
       OllieVoice.setSession(session.audio, apiFetch);
+      // A preview always starts at the beginning, even if the child is halfway through.
+      if(PREVIEW && !session.nothingQueued){ session.attempts = []; document.getElementById('preview-banner').hidden = false; }
       if(!session.nothingQueued){ SESSION = session; REGISTER = computeRegister(SESSION); }
       mountOllie(session);
       // Before the nothingQueued return: a demo with nothing queued still wants

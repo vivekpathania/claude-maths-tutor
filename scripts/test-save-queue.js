@@ -81,6 +81,7 @@ function makeQueue(reply, opts) {
     location: { reload() { reload.reloaded = true; } },
     window: { addEventListener(name, fn) { listeners[name] = fn; } },
     SESSION: opts.session === undefined ? { id: 'today', demo: false } : opts.session,
+    PREVIEW: !!opts.preview,
     apiFetch: (url) => {
       calls.push(url);
       if (url === '/api/sessions/next') {
@@ -256,6 +257,15 @@ t('a glance away does not re-ask the server every time', () => {
   q.comeBack(); q.comeBack(); q.comeBack();
   return settle().then(() => eq(q.calls.filter((u) => u === '/api/sessions/next').length, 1,
     'requests made by switching back and forth'));
+});
+
+t('a parent preview is left alone too — it must not reload or touch the server', () => {
+  const q = makeQueue(ok, { preview: true, serverHas: { id: 'tomorrow' } });
+  q.comeBack();
+  return settle().then(() => {
+    truthy(!q.reload.reloaded, 'a preview reloaded itself');
+    eq(q.calls.length, 0, 'requests made');
+  });
 });
 
 t('the demo is left alone — it has no session of the server\'s to be stale against', () => {
