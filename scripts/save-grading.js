@@ -635,7 +635,7 @@ async function main() {
   // human-fairness judgment (clumsy-but-right wording) is allowed to differ,
   // but a silent landslide of disagreement usually means a mistake.
   const byQ = new Map();
-  for (const a of session.attempts || []) byQ.set(a.questionId, a);
+  for (const a of session.attempts || []) if (!a.beat) byQ.set(a.questionId, a);   // activity rows are not questions
   const pageCorrect = [...byQ.values()].filter((a) => a.correct).length;
   const agentCorrect = resolved.filter((r) => r.mark === "correct").length;
   if (Math.abs(pageCorrect - agentCorrect) >= 2)
