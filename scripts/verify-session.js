@@ -19,6 +19,7 @@ const SessionShape = require('../public/session-shape.js');
 // The same module the child's page draws scenes with — what is checked here is
 // exactly what is drawn there (public/scene.js).
 const SceneLib = require('../public/scene.js');
+const Activities = require('../public/activities.js');
 
 /* ── expression parsing (never eval — input may be model-generated) ───────── */
 
@@ -383,12 +384,16 @@ function verify(session) {
     teach.cycles.forEach((c, ci) => {
       const cw = authored ? `teach.cycles[${ci}]` : 'teach';
 
-      const checkStep = (st, where) => {
+      const checkStep = (st, where, inAngle) => {
         if (!st || typeof st !== 'object') {
           errors.push({ where, msg: 'Step is not an object.' });
           return;
         }
-        if (!st.big || !String(st.big).trim())
+        // an activity step is something he does (docs/activities.md); its prompt is the headline
+        if (st.do) {
+          if (inAngle) errors.push({ where, msg: 'A secondAngle step cannot carry "do" — activities go in the cycle\'s own steps.' });
+          else Activities.validate(st.do).forEach((e) => errors.push({ where: `${where}.do`, msg: e.msg }));
+        } else if (!st.big || !String(st.big).trim())
           errors.push({ where, msg: 'Step has no "big" headline.' });
         if (st.visual) checkVisual(st.visual, `${where}.visual`, st.big, out, true);
         // docs/mascot.md §5 — Ollie narrates every teach step. A step with no `ollie`
@@ -406,7 +411,7 @@ function verify(session) {
         const sa = c.secondAngle.steps;
         if (!Array.isArray(sa) || !sa.length)
           errors.push({ where: `${cw}.secondAngle`, msg: 'secondAngle needs a non-empty "steps" array.' });
-        else sa.forEach((st, i) => checkStep(st, `${cw}.secondAngle.steps[${i}]`));
+        else sa.forEach((st, i) => checkStep(st, `${cw}.secondAngle.steps[${i}]`, true));
       }
 
       if (!authored) return;   // legacy one-cycle form predates the rules below
@@ -435,6 +440,8 @@ function verify(session) {
 
       if (!c.secondAngle)
         warnings.push({ where: cw, msg: 'No secondAngle — a wrong answer here gets only the hint ladder.' });
+      if (!(c.steps || []).some((st) => st && st.do))
+        warnings.push({ where: cw, msg: 'No activity in this part — he only reads it. Fine for a pure definition; otherwise teach by doing (docs/activities.md).' });
 
       // Both optional, enrichment-only (header badge name / "up next"
       // preview) — no warning for omitting either, just a sanity length
@@ -624,6 +631,17 @@ function verify(session) {
       }
     }
   }
+
+  // ── activity ids: unique, and never a question's id — a shared id would merge
+  // a teaching beat's rows into a scored question's tries
+  const actIds = new Map();
+  SessionShape.activities(session).forEach((a) => {
+    const where = `teach.cycles[${a.cycleIndex}].steps[${a.step}].do`;
+    if (!a.spec || !a.spec.id) return;   // already reported by validate
+    if (seenIds.has(a.spec.id)) errors.push({ where, msg: `Activity id "${a.spec.id}" is also a question id (${seenIds.get(a.spec.id)}).` });
+    if (actIds.has(a.spec.id)) errors.push({ where, msg: `Duplicate activity id "${a.spec.id}" (also ${actIds.get(a.spec.id)}).` });
+    else actIds.set(a.spec.id, where);
+  });
 
   // ── marks/questions length rule from CLAUDE.md
   if (Array.isArray(session.marks) && Array.isArray(session.questions) &&

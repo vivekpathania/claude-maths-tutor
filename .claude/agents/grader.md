@@ -485,6 +485,11 @@ on *the teaching*, not the child:
 - A cycle that needed its second angle — the first explanation did not land.
 - A cycle that did not land at all — re-teach it from a different direction
   next time, and say so in `brief.instructions`.
+- **A cycle with activities** shows *where* it broke: `brokeAt` and the
+  "Teaching activities" lines in the fetch output. "Chose to throw the £10 away"
+  means the exchange idea never formed, even if the guided question was then
+  got right with help. Name that exact step in `teachingProfile.note`, and in
+  any re-teach brief, so the next lesson starts there.
 
 Then separate the two failures. **Cycles landed but practice went badly** is
 a practice problem: the teaching worked, they need reps — say that in the

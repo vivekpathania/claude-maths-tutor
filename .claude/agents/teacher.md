@@ -108,6 +108,29 @@ Each step:
 - `note` — one or two sentences of explanation for this specific step.
 - `visual` (see "Diagrams" below) — the picture for this step.
 
+### Teach by doing — `steps[].do`
+
+**Read `docs/activities.md` before writing a single step.** A part he only reads
+is a textbook page, and the parent has rejected that. Most steps in a part are
+things he **does**:
+
+1. **Open with a commit.** A `choose` he must take a side on before anything is
+   explained: Ollie's wrong answer ("I halved 438 and got 214. Am I right?",
+   `commit: true`), or a guess ("more or less than 200?"). Use his real mistake
+   from the brief or `problems` for Ollie's wrong answer.
+2. **Work it out with something concrete** wherever the topic has one: `share`
+   for halving, division and exchange; `split` for doing the same thing to each
+   real part of a number. The definition step (a plain reading step) comes after
+   he has felt the problem, not before it.
+3. **Find the mistake.** A `choose` with one right option naming what went wrong.
+   Its reply gives the reason and the check that catches it.
+4. **Every working step is his.** A `type` or `split`, never a sentence that does
+   the sum for him. Key `wrong` replies on his recorded mistakes.
+
+A reading step (`big`/`note`) is for the one-line definition or the rule, and
+nothing else. Activities are unscored and unbudgeted. The guided question `q`
+still closes each part and still measures it.
+
 ### Cycle 1, step 1 must DEFINE the idea, not demonstrate it
 
 This is the most common way a lesson fails, and it is not negotiable. **The
@@ -467,6 +490,8 @@ GUIDED: <id: question> per cycle, one line each
 SECOND ANGLES: <for each cycle, one line on HOW it differs from the first explanation —
                 "same chart, reworded" means go back and rewrite it>
 VOICE: ollie on <n>/<total> steps, goldenRule on <n>/<cycle count> cycles
+ACTIVITIES: <per part: the do types in order, e.g. "choose(commit) → share → choose → split"
+             — a part with none needs one line on why it is a pure definition>
 PITCHED AT: <age from brief.ageStageContext> — <which band, and one line on what
              it changed: a phrase you used or deliberately avoided because of it>
 HINTS: <one guided question's full ladder, verbatim, rungs separated by " | ". If

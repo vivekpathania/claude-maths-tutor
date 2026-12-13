@@ -148,6 +148,19 @@
     return orderedQuestions(s).filter(isScored).length;
   }
 
+  /* Every activity (`steps[].do`, docs/activities.md) in the lesson, in order.
+   * Activities are never question rows: they sit inside the teaching, so they
+   * stay out of marks, score, clean and the budget without anything else
+   * having to remember to exclude them. Grading reads them from here. */
+  function activities(s) {
+    const out = [], teach = normalizeTeach(s);
+    if (!teach) return out;
+    teach.cycles.forEach(function (c, ci) {
+      (c.steps || []).forEach(function (st, si) { if (st && st.do) out.push({ cycleIndex: ci, step: si, spec: st.do }); });
+    });
+    return out;
+  }
+
   /* id → question, for anything rendering an attempt row back to its text. */
   function questionMap(s) {
     const m = {};
@@ -163,5 +176,6 @@
     countBudgetedQuestions: countBudgetedQuestions,
     isScored: isScored,
     questionMap: questionMap,
+    activities: activities,
   };
 });

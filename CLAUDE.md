@@ -18,6 +18,7 @@ is kept out of it:
 | `docs/child-page.md` | You are changing `public/index.html` |
 | `docs/mascot.md` | You are writing `ollie`/`goldenRule`/`correctVisual`/`workedVisual`/`hintVisuals`, adding a bank line, or changing Coach Ollie's voice. **§6 is the voice standard and the age bands — binding on `teacher`, `author` and `feedback` alike** |
 | `docs/hints.md` | You are the `teacher` or `author` agent writing `hints[]` on any question, guided ones included |
+| `docs/activities.md` | You are the `teacher` agent writing lesson steps (`steps[].do`), or adding an activity type |
 | `docs/voice.md` | You are working on audio for Coach Ollie: rendering speech, a Listen button, or the phase-2 live voice |
 
 ## Database — two collections
@@ -230,6 +231,9 @@ A `cycle` — teach a bit, then the child works on that bit:
                "ollie": "..." } ],                  // REQUIRED — what Ollie says on this step,
                                                       // in her own words (docs/mascot.md §5). A
                                                       // step with none is refused on save.
+                                                      // A step may instead carry `do` — an
+                                                      // activity he does (docs/activities.md).
+                                                      // Unscored; recorded in cycleOutcomes[].beats.
   "q": { "id": "g1", ... },                         // exactly one, id required
   "secondAngle": { "steps": [ ... ] },              // shown only on a wrong answer
   "goldenRule": { "title": "...", "body": "..." },  // optional — the takeaway card under
@@ -450,7 +454,11 @@ authored by an agent:
     "questionId": "g1", "firstTry": true, "tries": 1, "hintsUsed": 0,
     "secondAngleShown": false, "revealed": false, "exhausted": false,
     "slipCodes": ["face_value"], "secTaken": 38,
-    "outcome": "landed" | "landed-after-hint" | "needed-second-angle" | "not-landed" }
+    "outcome": "landed" | "landed-after-hint" | "needed-second-angle" | "not-landed",
+    // only on a part with activities (docs/activities.md) — what he did, and the
+    // first step he got wrong. `outcome` above is still the guided question's.
+    "beats": [ { "id": "a3", "type": "share", "reached": true, "firstTry": false, "given": "..." } ],
+    "brokeAt": { "id": "a3", "type": "share", "part": "exchange-10", "given": "Throw it away" } }
 ]
 ```
 

@@ -91,6 +91,11 @@ A right number in clumsy words is still right. `9 r1`, `9 remainder 1`,
   genuinely reachable by a plausible mistake, and that none of them is the
   correct answer. (The script catches exact matches; you catch the subtler case
   where a slip is right under a different reading.)
+- **Activities (`steps[].do`, docs/activities.md).** Re-solve every `type`
+  answer and every `split` part, and check that each `choose` reply is true, that
+  the one `right` option really is the only right one, and that a `share` amount
+  between its groups gives what the step after it says. `validate` already
+  checked the arithmetic shape; you check that the words are true.
 - **Scenes (pictures).** Each one appears under NEEDS INDEPENDENT RE-SOLVE as
   `diagram: <what was actually drawn, in words>`. The checker has already
   recomputed the geometry from the drawing, so do not re-derive lengths or

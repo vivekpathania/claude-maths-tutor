@@ -621,8 +621,19 @@ function viewOverview(){
 function qcard(q, dot, head, body){ return '<section class="card q-card"><div class="eyebrow">' + q + '</div><h2><span class="dot ' + dot + '"></span>' + esc(head) + '</h2><p class="muted" style="font-size:15px">' + esc(body) + '</p></section>'; }
 function calSummary(n, since){ return n ? plural(n, 'session') + ' in the last 4 weeks.' + (since > 7 ? ' Nothing in the last week.' : '') : 'Nothing in the last 4 weeks.'; }
 function lastTime(t){ var g = lastGraded(t); return g ? g._when.getTime() : (t.pending && asDate(t.pending.createdAt) ? asDate(t.pending.createdAt).getTime() : 0); }
+// The first step he got wrong inside a lesson's activities (save-grading.js brokeAt), in words.
+function brokeText(s){
+  var b = (s.cycleOutcomes || []).map(function(c){ return c.brokeAt; }).filter(Boolean)[0];
+  if(!b) return '';
+  var g = '“' + b.given + '”';
+  var what = b.type === 'share' && /^exchange/.test(b.part || '') ? 'chose ' + g + ' when a note wouldn’t split'
+           : b.type === 'split' ? 'wrote ' + g + ' for ' + (b.part === 'total' ? 'the total' : 'the ' + b.part + ' part')
+           : b.type === 'choose' ? 'picked ' + g : 'wrote ' + g;
+  return 'In the lesson ' + su() + ' first slipped when ' + su() + ' ' + what + '. ';
+}
 function happened(s){
-  var st = s._stat;
+  var st = s._stat, broke = brokeText(s);
+  if(broke) return broke + (st.clean === st.total && st.total ? 'Then all right first time.' : st.shown ? 'Ollie showed ' + ob() + ' how on ' + st.shown + '.' : 'Needed a few clues after that.');
   if(st.clean === st.total && st.total) return 'All right first time, no clues';
   var quick = st.minutes != null && st.minutes < 3 && st.total >= 6 ? 'Went through it quickly. ' : '';
   if(st.shown) return quick + 'Ollie showed ' + ob() + ' how on ' + st.shown + '.';

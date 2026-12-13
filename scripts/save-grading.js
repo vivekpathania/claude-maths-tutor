@@ -32,7 +32,7 @@ function fail(msg) {
   throw new SaveRefused(msg);
 }
 
-const { countQuestions, orderedQuestions, normalizeTeach, isScored, questionMap } = require("../public/session-shape.js");
+const { countQuestions, orderedQuestions, normalizeTeach, isScored, questionMap, activities } = require("../public/session-shape.js");
 const { validateFound, mergeProblems, stampRevisits } = require("./problems.js");
 
 // A mark is either the string or a { id, mark } object — read it the same way
@@ -138,6 +138,7 @@ function buildCycleOutcomes(session, resolved) {
     else if (firstTry)                        outcome = "landed";
     else                                      outcome = "landed-after-hint";
 
+    const beats = beatsOf(session, ci);
     out.push({
       cycleIndex: ci,
       concept: c.concept || null,
@@ -150,9 +151,30 @@ function buildCycleOutcomes(session, resolved) {
         ? Math.round(tries.reduce((a, b) => a + (b.msTaken || 0), 0) / 1000)
         : null,
       outcome,
+      // what he did in the teaching itself, and the first place it went wrong —
+      // `outcome` stays the guided question's, so every reader of it is unchanged
+      ...(beats.length ? { beats, brokeAt: beats.find((b) => b.brokeAt)?.brokeAt || null } : {}),
     });
   });
   return out;
+}
+
+// One entry per activity in this cycle, from its rows (docs/activities.md).
+// A part counts as right first time when its first row was not wrong; a commit
+// choice (correct: null) is a view, never a mistake.
+function beatsOf(session, ci) {
+  return activities(session).filter((a) => a.cycleIndex === ci).map(({ spec }) => {
+    const rows = (session.attempts || []).filter((a) => a.questionId === spec.id);
+    const firstByPart = new Map();
+    for (const r of rows) if (!firstByPart.has(r.part)) firstByPart.set(r.part, r);
+    const slipped = [...firstByPart.values()].find((r) => r.correct === false);
+    return {
+      id: spec.id, type: spec.type, reached: rows.length > 0,
+      firstTry: rows.length > 0 && !slipped,
+      given: rows.length ? rows[0].given : null,
+      brokeAt: slipped ? { id: spec.id, type: spec.type, part: slipped.part ?? null, given: slipped.given } : null,
+    };
+  });
 }
 
 // Today in THIS machine's time zone, not UTC. `toISOString()` is always UTC, so
@@ -689,7 +711,8 @@ async function main() {
   console.log(`✓ feedback/${g.sessionId} — ${items.length} note${items.length === 1 ? "" : "s"} embedded, status → graded`);
 
   // ── Write 3: topicStatus merge ────────────────────────────────────────────
-  g._sessionStats = statsFromAttempts(session, revisitIds);
+  // activity rows are teaching, not this topic's work: no hints, reveals or slip codes from them
+  g._sessionStats = statsFromAttempts(session, new Set([...revisitIds, ...activities(session).map((a) => a.spec.id)]));
   // A revisit is diagnosed against its own problem, never against this topic.
   if (Array.isArray(g.diagnosis) && g.diagnosis.some((d) => revisitIds.has(d.questionId))) {
     console.log("• diagnosis named a revisit check — left out of this topic's errorProfile.");
@@ -768,4 +791,4 @@ if (require.main === module) {
 }
 module.exports = { markOf, countCorrect, todayDMY, todayISO,
                    checkHardInvariants, buildHistoryEntryStage, checkFeedbackReady, SaveRefused,
-                   statsFromAttempts, mergeErrorProfile };
+                   statsFromAttempts, mergeErrorProfile, buildCycleOutcomes };

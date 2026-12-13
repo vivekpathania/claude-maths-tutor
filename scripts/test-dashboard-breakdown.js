@@ -41,7 +41,7 @@ vm.createContext(ctx);
 vm.runInContext(src, ctx);
 // The page sets this from the API; the pronoun helpers read it.
 vm.runInContext('D = { child: { name: "Sam", pronouns: { subject:"he", object:"him", possessive:"his", plural:false } } };', ctx);
-const { breakdown, slipText, qitem, viewProblems, problemStrip, isoDate, nextCheckText } = ctx;
+const { breakdown, slipText, qitem, viewProblems, problemStrip, isoDate, nextCheckText, happened } = ctx;
 
 let pass = 0, fails = 0;
 function t(name, fn) {
@@ -163,6 +163,14 @@ t('a check date is read as a local day, not UTC midnight', () => {
   const d = isoDate('2026-12-19');
   truthy(d.getFullYear() === 2026 && d.getMonth() === 11 && d.getDate() === 19, 'isoDate shifted the day');
   truthy(nextCheckText({ ...PROB }, new Date(2026, 11, 19)).includes('due now'), 'due today is not due now');
+});
+
+t('a lesson that broke inside an activity says where, in words', () => {
+  const s = { _stat: { clean: 7, total: 8, shown: 0, minutes: 12 },
+    cycleOutcomes: [{ brokeAt: null }, { brokeAt: { id: 'a3', type: 'share', part: 'exchange-10', given: 'Throw it away' } }] };
+  const h = happened(s);
+  truthy(h.includes('first slipped when he chose “Throw it away” when a note wouldn’t split'), h);
+  truthy(happened({ _stat: { clean: 8, total: 8, shown: 0 } }) === 'All right first time, no clues', 'plain sessions changed');
 });
 
 console.log('\n' + (fails ? fails + ' FAILED, ' : '') + pass + ' passed');

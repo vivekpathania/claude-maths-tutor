@@ -1133,6 +1133,9 @@
   color: var(--ol-color-ink-secondary);
 }
 .ol-learn .ol-text-secondary { color: var(--ol-color-ink-secondary); font-size: var(--ol-type-body-size); line-height: 1.45; }
+/* a step he does (public/activities.js draws inside it) */
+.ol-learn-activity { margin-top: 4px; }
+
 .ol-learn-visual {
   background: var(--ol-color-surface-muted);
   border-radius: var(--ol-radius-3xl);

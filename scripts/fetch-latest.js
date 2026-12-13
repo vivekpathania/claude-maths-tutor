@@ -102,6 +102,18 @@ async function main() {
       }
     });
 
+    // What he did inside the teaching (docs/activities.md). Not marked — read it
+    // for WHERE the idea broke, which the guided question alone cannot say.
+    const acts = SessionShape.activities(target);
+    if (acts.length) {
+      console.log(`\n── Teaching activities (not marked) ──`);
+      acts.forEach((a) => {
+        const rows = byQ.get(a.spec.id) || [];
+        console.log(`  part ${a.cycleIndex + 1} · ${a.spec.id} ${a.spec.type}${rows.length ? "" : "  (not reached)"}`);
+        rows.forEach((r) => console.log(`      ${r.part ?? ""}: "${r.given}" ${r.correct === null ? "(his view)" : r.correct ? "✓" : "✗"}`));
+      });
+    }
+
     payload = {
       sessionId: target.id, childId: target.childId || "", kind: target.kind || "",
       topicId: target.topicId || "", topicName: target.topicName || "",
@@ -114,6 +126,8 @@ async function main() {
           given: t.given, correct: !!t.correct, hintsUsed: t.hintsUsed || 0, slipCode: t.slipCode || null,
         })),
       })),
+      activities: acts.map((a) => ({ id: a.spec.id, type: a.spec.type, cycleIndex: a.cycleIndex,
+        rows: (byQ.get(a.spec.id) || []).map((r) => ({ part: r.part ?? null, given: r.given, correct: r.correct ?? null })) })),
       summary: target.summary || null,
     };
   } else {

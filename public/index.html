@@ -129,6 +129,7 @@ body{min-height:100svh;min-height:var(--vvh,100svh)}
 <script src="/session-shape.js"></script>
 <script src="/ollie-lines.js"></script>
 <script src="/scene.js"></script>
+<script src="/activities.js"></script>
 <script src="/speech.js"></script>
 <script src="/ollie-kit/ollie/ollie-character.js"></script>
 <script src="/ollie-kit/ollie/ollie-dock.js"></script>
@@ -356,7 +357,7 @@ body{min-height:100svh;min-height:var(--vvh,100svh)}
 
   /* ── state ───────────────────────────────────────────────────────── */
   var state = {screen:'loading', i:0, tries:0, hintsShown:0, result:null,
-               teachStep:{}, lastGiven:'', log:[], fbSeen:{}, startedAt: Date.now(),
+               teachStep:{}, beatDone:{}, lastGiven:'', log:[], fbSeen:{}, startedAt: Date.now(),
                reviewing:false, reviewStep:0, angleSeen:{}, chartOpen:{},
                streak:0, streakShown:0, resumeStep:-1};
   var steps = [];
@@ -1358,7 +1359,15 @@ body{min-height:100svh;min-height:var(--vvh,100svh)}
     if(cyc.stepLabel) partLabel += ' · '+cyc.stepLabel;
     card.appendChild(h('<span class="ol-pill">'+esc(partLabel)+'</span>'));
 
-    if(manySteps){
+    var act = st.do && window.Activities ? st.do : null;
+    // A part he works through by doing is shown one step at a time: listing the
+    // steps ahead would read out what he is about to discover.
+    var doingPart = !!window.Activities && cyc.steps.some(function(x){ return x && x.do; });
+    if(act || doingPart){
+      if(manySteps) card.querySelector('.ol-pill').textContent = partLabel+' · step '+(sub+1)+' of '+cyc.steps.length;
+      card.appendChild(h('<h1>'+esc(st.big||block.title||'')+'</h1>'));
+      if(st.note) card.appendChild(h('<p class="ol-text-secondary">'+esc(st.note)+'</p>'));
+    } else if(manySteps){
       card.appendChild(h('<h1>'+esc(block.title||'')+'</h1>'));
       if(cyc.conceptName) card.appendChild(h('<p class="ol-text-secondary">'+esc(cyc.conceptName)+'</p>'));
     } else {
@@ -1370,7 +1379,18 @@ body{min-height:100svh;min-height:var(--vvh,100svh)}
     var stepVis = st.visual ? visualHtml(st.visual) : st.pv ? pvHtml(st.pv, st.lit||[]) : '';
     if(stepVis) card.appendChild(h('<div class="ol-learn-visual">'+stepVis+'</div>'));
 
-    if(manySteps){
+    if(act){
+      var actHost=h('<div class="ol-learn-activity"></div>');
+      card.appendChild(actHost);
+      if(state.beatDone[act.id]) actHost.appendChild(h('<p class="ol-text-secondary">'+icon('check','ol-icon')+' Done</p>'));
+      else Activities.render(act, actHost, {
+        // every try goes where a question's does: the queue, preview, resume all unchanged
+        record:function(r){ postAttempt({questionId:act.id, beat:true, activityType:act.type, cycleIndex:block.cycleIndex,
+                                          part:r.part, given:r.given, correct:r.correct, tries:r.tries}); },
+        done:function(){ state.beatDone[act.id]=true; if(nextBtn){ nextBtn.hidden=false; } },
+        say:function(t){ speakAll([{text:t, o:{mood:'point'}}]); }
+      });
+    } else if(manySteps && !doingPart){
       var wrap=h('<div class="ol-learn-steps"></div>');
       cyc.steps.forEach(function(x,i){
         var on = i===sub, past = i<sub;
@@ -1378,7 +1398,7 @@ body{min-height:100svh;min-height:var(--vvh,100svh)}
         wrap.appendChild(h(
           '<div class="ol-learn-step" data-state="'+(on?'current':past?'done':'later')+'">'+
           '<span class="ol-learn-step-num">'+mark+'</span>'+
-          '<div><b>'+esc(x.big)+'</b>'+
+          '<div><b>'+esc(x.big || (x.do && x.do.prompt) || 'Your turn')+'</b>'+
             (i<=sub && x.note ? '<p>'+esc(x.note)+'</p>' : '')+
           '</div></div>'));
       });
@@ -1392,6 +1412,8 @@ body{min-height:100svh;min-height:var(--vvh,100svh)}
       foot.appendChild(h('<p class="ol-learn-upnext">'+icon('clock','ol-icon')+'<span>Up next: '+esc(cyc.upNext)+'</span></p>'));
     }
     var b=h('<button type="button" class="ol-btn ol-btn--primary">'+(last?'Let me try one':'Next')+' '+icon('arrowRight','ol-icon')+'</button>');
+    var nextBtn = (act && !state.beatDone[act.id]) ? b : null;
+    if(nextBtn) b.hidden = true;           // he does the step before he can move past it
     b.addEventListener('click', function(){
       if(last){ state.i++; state.tries=0; state.hintsShown=0; state.result=null; leadIn='teach.tryIt'; }
       else state.teachStep[state.i]=sub+1;
@@ -1414,7 +1436,7 @@ body{min-height:100svh;min-height:var(--vvh,100svh)}
       if(rule && last) [rule.title, rule.body].forEach(function(t){ if(t) lines.push({text:t, o:{mood:'point'}}); });
       speakAll(lines);
     }
-    if(rule){
+    if(rule && (!doingPart || last)){
       stageSide.appendChild(h(
         '<aside class="ol-rule">'+
         '<div class="ol-rule-kicker">'+icon('star','ol-icon')+'<span>Ollie\'s golden rule</span></div>'+
